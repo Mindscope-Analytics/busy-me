@@ -16,16 +16,18 @@ appId: ${APP_ID}
     id: "area-Personal"
 - tapOn:
     id: "save-task"
-- assertVisible: "Tarea de ejemplo"
-# Tras crear: Activas sigue en (0), sin cronómetro
-- assertVisible: "Activas (0)"
+# Tras crear: Activas sigue en 0, sin cronómetro; "Por iniciar" está colapsado (diseño v1)
+- assertVisible: "Activas · 0"
 - assertVisible: "Nada activo"
 - assertNotVisible:
     id: "pause"
+- tapOn:
+    id: "toggle-backlog"
+- assertVisible: "Tarea de ejemplo"
 # Iniciar → Pendientes (sin cronómetro)
 - tapOn:
     id: "start"
-- assertVisible: "Activas (0)"
+- assertVisible: "Activas · 0"
 - assertNotVisible:
     id: "pause"
 # Activar → aparece en Activas con cronómetro
@@ -40,9 +42,12 @@ appId: ${APP_ID}
     id: "pause"
 - assertVisible:
     id: "activate"
-# Finalizar → Completadas
+# Finalizar (desde el detalle: la lista de pendientes solo ofrece Activar) → Completadas
 - tapOn:
-    id: "complete"
+    id: "open-task"
+- tapOn: "Finalizar"
+- tapOn:
+    id: "back"
 - tapOn: "Completadas"
 - assertVisible:
     id: "done-screen"

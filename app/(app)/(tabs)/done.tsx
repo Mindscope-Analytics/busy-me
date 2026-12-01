@@ -1,30 +1,36 @@
 import { router } from 'expo-router';
 import { useMemo } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StyleSheet, Text, View } from 'react-native';
 import { AreaChips } from '@/components/AreaChips';
+import { ScreenShell } from '@/components/ScreenShell';
 import { TaskCard } from '@/components/TaskCard';
-import { Empty, colors } from '@/components/ui';
+import { Empty } from '@/components/ui';
 import { useBoard } from '@/hooks/useBoard';
 import { useNow } from '@/hooks/useNow';
 import { groupTasks, recentlyDone } from '@/lib/board';
 import * as q from '@/lib/queries';
+import { useIsDesktop } from '@/theme/responsive';
+import { type } from '@/theme/tokens';
 
 /** Completadas en los últimos 30 días, con Reabrir. */
 export default function DoneScreen() {
-  const insets = useSafeAreaInsets();
   const now = useNow(60_000);
+  const desktop = useIsDesktop();
   const { tasks, catalogs, areaFilter, setAreaFilter, act } = useBoard();
   const done = useMemo(() => recentlyDone(groupTasks(tasks, now, areaFilter).done, now), [tasks, now, areaFilter]);
   const areas = useMemo(() => new Map(catalogs.areas.map((a) => [a.id, a])), [catalogs.areas]);
   const requesters = useMemo(() => new Map(catalogs.requesters.map((r) => [r.id, r])), [catalogs.requesters]);
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]} testID="done-screen">
-      <Text style={styles.h1}>Completadas</Text>
-      <Text style={styles.muted}>Últimos 30 días</Text>
-      <AreaChips areas={catalogs.areas} selected={areaFilter} onSelect={setAreaFilter} />
-      <ScrollView contentContainerStyle={{ paddingVertical: 12 }}>
+    <ScreenShell testID="done-screen" maxWidth={820}>
+      <View>
+        <Text style={type.eyebrow}>Últimos 30 días</Text>
+        <Text style={[desktop ? type.h1Desktop : type.h1, { marginTop: 2 }]} accessibilityRole="header">
+          Completadas
+        </Text>
+      </View>
+      {!desktop ? <AreaChips areas={catalogs.areas} selected={areaFilter} onSelect={setAreaFilter} /> : null}
+      <View style={styles.list}>
         {done.length === 0 ? <Empty text="Nada completado todavía" /> : null}
         {done.map((t) => (
           <TaskCard
@@ -37,13 +43,9 @@ export default function DoneScreen() {
             onOpen={() => router.push({ pathname: '/task/[id]', params: { id: t.id } })}
           />
         ))}
-      </ScrollView>
-    </View>
+      </View>
+    </ScreenShell>
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 16 },
-  h1: { fontSize: 28, fontWeight: '800', color: colors.text, paddingTop: 12 },
-  muted: { color: colors.textSecondary, marginBottom: 8 },
-});
+const styles = StyleSheet.create({ list: { gap: 8 } });

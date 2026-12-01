@@ -137,3 +137,46 @@ export function parseBusinessDateTime(input: string): Date | null {
   const offset2 = businessOffsetMinutes(new Date(utc));
   return new Date(guess - offset2 * 60_000);
 }
+
+const dayLabelFormatter = new Intl.DateTimeFormat('es-MX', { timeZone: BUSINESS_TZ, weekday: 'long', day: 'numeric', month: 'short' });
+const dayLabelLongFormatter = new Intl.DateTimeFormat('es-MX', { timeZone: BUSINESS_TZ, weekday: 'long', day: 'numeric', month: 'long' });
+const shortDateFormatter = new Intl.DateTimeFormat('es-MX', { timeZone: 'UTC', day: 'numeric', month: 'short' });
+const weekdayShortFormatter = new Intl.DateTimeFormat('es-MX', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' });
+
+function part(parts: Intl.DateTimeFormatPart[], t: Intl.DateTimeFormatPartTypes): string {
+  return (parts.find((p) => p.type === t)?.value ?? '').replace(/\.$/, '');
+}
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Cabecera de "Ahora": 'Martes 1 dic' (short) o 'Martes 1 de diciembre' (long), en America/Mexico_City. */
+export function formatBusinessDayLabel(at: Date, style: 'short' | 'long' = 'short'): string {
+  const parts = (style === 'long' ? dayLabelLongFormatter : dayLabelFormatter).formatToParts(at);
+  const weekday = cap(part(parts, 'weekday'));
+  const day = part(parts, 'day');
+  const month = part(parts, 'month');
+  return style === 'long' ? `${weekday} ${day} de ${month}` : `${weekday} ${day} ${month}`;
+}
+
+/** 'YYYY-MM-DD' → '5 dic' (tabla de escritorio). Vacío si la fecha no es válida. */
+export function formatShortDate(ymd: string): string {
+  if (!isValidYmd(ymd)) return '';
+  const [y, m, d] = ymd.split('-').map(Number);
+  const parts = shortDateFormatter.formatToParts(new Date(Date.UTC(y, m - 1, d)));
+  return `${part(parts, 'day')} ${part(parts, 'month')}`;
+}
+
+/** 'YYYY-MM-DD' → 'Lun 30 nov' (chip de fecha elegida). Vacío si no es válida. */
+export function formatWeekdayDate(ymd: string): string {
+  if (!isValidYmd(ymd)) return '';
+  const [y, m, d] = ymd.split('-').map(Number);
+  const parts = weekdayShortFormatter.formatToParts(new Date(Date.UTC(y, m - 1, d)));
+  return `${cap(part(parts, 'weekday'))} ${part(parts, 'day')} ${part(parts, 'month')}`;
+}
+
+/** Próximo viernes estricto (si hoy es viernes, el de la semana siguiente). */
+export function nextFriday(ymd: string): string {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  const delta = (5 - dow + 7) % 7 || 7;
+  return addDays(ymd, delta);
+}

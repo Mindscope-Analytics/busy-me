@@ -1,0 +1,60 @@
+import { router } from 'expo-router';
+import { useCallback, useMemo } from 'react';
+import { useBoard } from '@/hooks/useBoard';
+import { useNow } from '@/hooks/useNow';
+import { groupTasks, needsParallelConfirm, todaySeconds } from '@/lib/board';
+import { confirmAsync } from '@/lib/confirm';
+import * as q from '@/lib/queries';
+import type { Area, BoardTask, Requester, WorkType } from '@/lib/types';
+
+/**
+ * Estado y acciones de la pantalla "Ahora", compartidos por el layout de celular y el de
+ * escritorio. Toda acción pasa por las RPC (ADR-0006) a través de act().
+ */
+export function useNowBoard() {
+  const now = useNow();
+  const board = useBoard();
+  const { tasks, catalogs, today, areaFilter, act } = board;
+  const groups = useMemo(() => groupTasks(tasks, now, areaFilter), [tasks, now, areaFilter]);
+  // Las activas de TODAS las áreas: el filtro no debe esconder tareas al contar el paralelo.
+  const activeTotal = useMemo(() => tasks.filter((t) => t.status === 'started' && t.is_active).length, [tasks]);
+  const byId = useMemo(
+    () => ({
+      area: new Map<string, Area>(catalogs.areas.map((a) => [a.id, a])),
+      requester: new Map<string, Requester>(catalogs.requesters.map((r) => [r.id, r])),
+      workType: new Map<string, WorkType>(catalogs.workTypes.map((w) => [w.id, w])),
+    }),
+    [catalogs]
+  );
+  const todayTotal = todaySeconds(today.rows, tasks, now, today.fetchedAt);
+  /** Horas de hoy por área con track_by_type (escritorio: "Hoy: 3h 12m · Área 2h 40m"). */
+  const todayByArea = useMemo(
+    () => catalogs.areas.filter((a) => a.track_by_type).map((a) => ({ area: a, seconds: todaySeconds(today.rows, tasks, now, today.fetchedAt, a.id) })),
+    [catalogs.areas, today, tasks, now]
+  );
+
+  const activate = useCallback(
+    async (task: BoardTask) => {
+      if (needsParallelConfirm(activeTotal)) {
+        const ok = await confirmAsync(
+          'Varias tareas a la vez',
+          `Ya tienes ${activeTotal} activas. ¿Activar también "${task.title}"? El tiempo se repartirá entre todas.`,
+          'Activar'
+        );
+        if (!ok) return;
+      }
+      await act(() => q.activateTask(task.id));
+    },
+    [act, activeTotal]
+  );
+  const pause = useCallback((t: BoardTask) => act(() => q.pauseTask(t.id)), [act]);
+  const complete = useCallback((t: BoardTask) => act(() => q.completeTask(t.id)), [act]);
+  const start = useCallback((t: BoardTask) => act(() => q.startTask(t.id)), [act]);
+  const pauseAll = useCallback(() => act(() => q.pauseAll()), [act]);
+  const open = useCallback((t: BoardTask) => router.push({ pathname: '/task/[id]', params: { id: t.id } }), []);
+  const newTask = useCallback(() => router.push('/task/new'), []);
+
+  return { ...board, now, groups, activeTotal, byId, todayTotal, todayByArea, activate, pause, complete, start, pauseAll, open, newTask };
+}
+
+export type NowBoard = ReturnType<typeof useNowBoard>;

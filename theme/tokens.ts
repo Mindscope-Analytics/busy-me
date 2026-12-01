@@ -87,10 +87,10 @@ export const type = {
   title: { fontFamily: fonts.textSemiBold, fontSize: 15, lineHeight: 20, color: colors.text },
   caption: { fontFamily: fonts.text, fontSize: 12, lineHeight: 16, color: colors.textSecondary },
   label: { fontFamily: fonts.textSemiBold, fontSize: 12, lineHeight: 16, color: colors.textSecondary },
-  monoLg: { fontFamily: fonts.mono, fontSize: 22, lineHeight: 28, fontVariant: ['tabular-nums' as const] },
-  monoXl: { fontFamily: fonts.mono, fontSize: 26, lineHeight: 32, fontVariant: ['tabular-nums' as const] },
-  monoMd: { fontFamily: fonts.mono, fontSize: 16, lineHeight: 20, fontVariant: ['tabular-nums' as const] },
-  monoSm: { fontFamily: fonts.mono, fontSize: 13, lineHeight: 18, fontVariant: ['tabular-nums' as const] },
+  monoLg: { fontFamily: fonts.mono, fontSize: 22, lineHeight: 28 },
+  monoXl: { fontFamily: fonts.mono, fontSize: 26, lineHeight: 32 },
+  monoMd: { fontFamily: fonts.mono, fontSize: 16, lineHeight: 20 },
+  monoSm: { fontFamily: fonts.mono, fontSize: 13, lineHeight: 18 },
 } as const;
 
 /** Mezcla un color con blanco (0..1) para puntos de área sobre navy. */

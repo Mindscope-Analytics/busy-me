@@ -105,3 +105,23 @@ describe('fecha-hora de negocio (edición de tramos)', () => {
     expect(parseBusinessDateTime('2026-01-15 24:00')).toBeNull();
   });
 });
+
+describe('etiquetas de fecha del diseño v1 (America/Mexico_City)', () => {
+  const { formatBusinessDayLabel, formatShortDate, formatWeekdayDate, nextFriday } = jest.requireActual<typeof import('../lib/time')>('../lib/time');
+  // 2026-12-01 23:30 CDMX = 2026-12-02 05:30Z: sigue siendo martes 1 de diciembre en la CDMX.
+  const now = new Date('2026-12-02T05:30:00Z');
+  it('formatBusinessDayLabel corto y largo', () => {
+    expect(formatBusinessDayLabel(now, 'short')).toBe('Martes 1 dic');
+    expect(formatBusinessDayLabel(now, 'long')).toBe('Martes 1 de diciembre');
+  });
+  it('formatShortDate y formatWeekdayDate', () => {
+    expect(formatShortDate('2026-12-05')).toBe('5 dic');
+    expect(formatWeekdayDate('2026-11-30')).toBe('Lun 30 nov');
+    expect(formatShortDate('no-fecha')).toBe('');
+  });
+  it('nextFriday es estricto: desde el viernes salta al siguiente', () => {
+    expect(nextFriday('2026-12-01')).toBe('2026-12-04'); // martes → viernes
+    expect(nextFriday('2026-12-04')).toBe('2026-12-11'); // viernes → siguiente viernes
+    expect(nextFriday('2026-12-06')).toBe('2026-12-11'); // domingo → viernes
+  });
+});

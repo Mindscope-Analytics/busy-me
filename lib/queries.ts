@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { supabase } from '@/lib/supabase';
 import { isValidYmd } from '@/lib/time';
 import { AREA_PALETTE } from '@/theme/tokens';
+import type { TodayRow } from '@/lib/board';
 import type { Area, BoardTask, Project, Requester, TimeAllocated, TimeEntry, WorkType } from '@/lib/types';
 
 const uuid = z.string().uuid();
@@ -47,6 +48,11 @@ export interface Catalogs {
 
 export async function fetchBoard(): Promise<BoardTask[]> {
   return unwrap(await supabase.from('v_tasks_board').select('*').neq('status', 'cancelled'));
+}
+
+/** Tiempo repartido de un día (YYYY-MM-DD, America/Mexico_City) para "Hoy Xh Ym". */
+export async function fetchTodayAllocated(day: string): Promise<TodayRow[]> {
+  return unwrap(await supabase.from('v_time_allocated').select('task_id,allocated_seconds').eq('day', ymdSchema.parse(day)));
 }
 
 export async function fetchCatalogs(): Promise<Catalogs> {

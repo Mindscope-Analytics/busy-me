@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
 import { colors, fonts, radius, type } from '@/theme/tokens';
 
@@ -61,9 +61,24 @@ export function FieldLabel({ children, nativeID }: { children: string; nativeID?
   );
 }
 
-/** Campo de texto del sistema: 46 px, radio 12, borde cerulean al enfocar. */
-export function Input({ style, ...props }: TextInputProps) {
-  return <TextInput placeholderTextColor={colors.textSecondary} {...props} style={[styles.input, props.multiline && styles.inputMultiline, style]} />;
+/** Campo de texto del sistema: 46 px, radio 12, borde cerulean (2 px) al enfocar. */
+export function Input({ style, onFocus, onBlur, ...props }: TextInputProps) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <TextInput
+      placeholderTextColor={colors.textSecondary}
+      {...props}
+      onFocus={(e) => {
+        setFocused(true);
+        onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        onBlur?.(e);
+      }}
+      style={[styles.input, props.multiline && styles.inputMultiline, focused && styles.inputFocused, style]}
+    />
+  );
 }
 
 /** Fila "etiqueta + descripción" con un control a la derecha (p. ej. el Switch). */
@@ -98,6 +113,7 @@ const styles = StyleSheet.create({
   bannerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   input: { height: 46, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, fontFamily: fonts.text, fontSize: 15, color: colors.text, backgroundColor: colors.surface },
   inputMultiline: { height: undefined, minHeight: 88, paddingVertical: 10, textAlignVertical: 'top' },
+  inputFocused: { borderWidth: 2, borderColor: colors.cerulean, paddingHorizontal: 11 },
   settingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 12, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.background },
   settingText: { flex: 1, minWidth: 0 },
 });

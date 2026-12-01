@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import type { TodayRow } from '@/lib/board';
 import * as q from '@/lib/queries';
 import { supabase } from '@/lib/supabase';
+import { toBusinessDate } from '@/lib/time';
 import type { BoardTask } from '@/lib/types';
 
 /**
@@ -12,6 +14,8 @@ import type { BoardTask } from '@/lib/types';
 interface BoardContextValue {
   tasks: BoardTask[];
   catalogs: q.Catalogs;
+  /** Tiempo repartido de hoy al momento del último fetch (lib/board.todaySeconds lo extrapola). */
+  today: { rows: TodayRow[]; fetchedAt: Date };
   loading: boolean;
   error: string | null;
   /** Aviso no bloqueante (p. ej. "se guardó pero no se pudo iniciar"); null lo limpia. */
@@ -24,12 +28,14 @@ interface BoardContextValue {
 }
 
 const empty: q.Catalogs = { areas: [], requesters: [], workTypes: [], projects: [] };
+const emptyToday = { rows: [] as TodayRow[], fetchedAt: new Date(0) };
 const BoardContext = createContext<BoardContextValue | undefined>(undefined);
 
 export function BoardProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const [tasks, setTasks] = useState<BoardTask[]>([]);
   const [catalogs, setCatalogs] = useState<q.Catalogs>(empty);
+  const [today, setToday] = useState(emptyToday);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -39,9 +45,11 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     if (!user) return;
     try {
-      const [t, c] = await Promise.all([q.fetchBoard(), q.fetchCatalogs()]);
+      const fetchedAt = new Date();
+      const [t, c, rows] = await Promise.all([q.fetchBoard(), q.fetchCatalogs(), q.fetchTodayAllocated(toBusinessDate(fetchedAt))]);
       setTasks(t);
       setCatalogs(c);
+      setToday({ rows, fetchedAt });
       setError(null);
     } catch (e) {
       setError(q.errorMessage(e));
@@ -60,6 +68,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     if (!user) {
       setTasks([]);
       setCatalogs(empty);
+      setToday(emptyToday);
       return;
     }
     void refresh();
@@ -98,8 +107,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<BoardContextValue>(
-    () => ({ tasks, catalogs, loading, error, notice, setNotice, areaFilter, setAreaFilter, refresh, act }),
-    [tasks, catalogs, loading, error, notice, areaFilter, refresh, act]
+    () => ({ tasks, catalogs, today, loading, error, notice, setNotice, areaFilter, setAreaFilter, refresh, act }),
+    [tasks, catalogs, today, loading, error, notice, areaFilter, refresh, act]
   );
   return <BoardContext.Provider value={value}>{children}</BoardContext.Provider>;
 }

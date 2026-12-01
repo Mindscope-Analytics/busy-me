@@ -86,3 +86,32 @@ export function isLateEveningWithActive(active: BoardTask[], now: Date): boolean
 export function needsParallelConfirm(activeCount: number): boolean {
   return activeCount + 1 >= PARALLEL_CONFIRM_FROM;
 }
+
+/** Fila de v_time_allocated reducida al día de hoy (lib/queries.fetchTodayAllocated). */
+export interface TodayRow {
+  task_id: string;
+  allocated_seconds: number;
+}
+
+/**
+ * Segundos trabajados hoy (repartidos entre tareas simultáneas), opcionalmente de un área.
+ * La vista ya cuenta los tramos abiertos hasta el instante del fetch; desde entonces el total
+ * crece 1 s por segundo mientras haya alguna activa (el reparto no cambia la suma), y un área
+ * recibe la fracción de activas que le pertenecen.
+ */
+export function todaySeconds(rows: TodayRow[], tasks: BoardTask[], now: Date, fetchedAt: Date, areaId: string | null = null): number {
+  const areaOf = new Map(tasks.map((t) => [t.id, t.area_id]));
+  const base = rows.filter((r) => !areaId || areaOf.get(r.task_id) === areaId).reduce((s, r) => s + r.allocated_seconds, 0);
+  const active = tasks.filter((t) => t.status === 'started' && t.is_active);
+  if (active.length === 0) return base;
+  const elapsed = Math.max(0, Math.floor((now.getTime() - fetchedAt.getTime()) / 1000));
+  const share = areaId ? active.filter((t) => t.area_id === areaId).length / active.length : 1;
+  return base + Math.floor(elapsed * share);
+}
+
+/** Tareas no cerradas por área (conteos de la barra lateral). */
+export function openCountByArea(tasks: BoardTask[]): Map<string, number> {
+  const m = new Map<string, number>();
+  for (const t of tasks) if (t.status === 'backlog' || t.status === 'started') m.set(t.area_id, (m.get(t.area_id) ?? 0) + 1);
+  return m;
+}

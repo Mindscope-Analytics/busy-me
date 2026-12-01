@@ -79,3 +79,6 @@ Thumbs.db
 
 # ─── preset expo-supabase ───
 expo-env.d.ts
+
+# Capturas del e2e (se suben como artifact de CI)
+e2e-screenshots/

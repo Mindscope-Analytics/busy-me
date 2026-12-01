@@ -165,6 +165,15 @@ jobs:
         run: pnpm exec playwright install --with-deps chromium && pnpm e2e:web
         env:
           CI: "true"
+      # Capturas del diseño v1 (e2e/screens.spec.ts, datos ficticios): 390x844 y 1440x900.
+      - name: Upload design screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: screens-v1
+          path: e2e-screenshots
+          if-no-files-found: warn
+          retention-days: 14
       - name: Upload Playwright report
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
