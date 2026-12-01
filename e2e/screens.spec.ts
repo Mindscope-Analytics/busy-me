@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { addDays, toBusinessDate } from '../lib/time';
 import { createDefaultAreas, login, restClient, sessionToken } from './helpers';
 
 /**
@@ -86,7 +87,9 @@ async function seed(page: Page) {
   const [wt] = await api.insert<{ id: string }>('work_types', [{ area_id: work, name: 'Tipo A' }]);
 
   const now = Date.now();
-  const ymd = (days: number) => new Date(now + days * 86_400_000).toISOString().slice(0, 10);
+  // Fechas en America/Mexico_City (regla del dominio): en UTC la fecha cambia desde las 18:00 CDMX.
+  const today = toBusinessDate(new Date(now));
+  const ymd = (days: number) => addDays(today, days);
   // PostgREST exige que todas las filas de un insert masivo tengan las mismas claves.
   const full = (t: Record<string, unknown>) => ({
     requester_id: null,

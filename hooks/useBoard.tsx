@@ -45,8 +45,11 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     if (!user) return;
     try {
+      const [t, c, rows] = await Promise.all([q.fetchBoard(), q.fetchCatalogs(), q.fetchTodayAllocated(toBusinessDate(new Date()))]);
+      // fetchedAt al RESOLVER: la vista contó los tramos abiertos hasta el now() del servidor,
+      // anterior a este instante; así "Hoy" nunca suma de más ni salta hacia atrás al refrescar
+      // (claude-review PR 13).
       const fetchedAt = new Date();
-      const [t, c, rows] = await Promise.all([q.fetchBoard(), q.fetchCatalogs(), q.fetchTodayAllocated(toBusinessDate(fetchedAt))]);
       setTasks(t);
       setCatalogs(c);
       setToday({ rows, fetchedAt });
