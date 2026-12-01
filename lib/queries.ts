@@ -87,15 +87,17 @@ export interface CreatedTask {
   startError?: string;
 }
 /**
- * Inserta la tarea y, si se pide, la activa. Si el insert funciona y el activate falla, NO lanza:
- * la tarea ya existe y un reintento del formulario la duplicaría (hallazgo de claude-review).
+ * Inserta la tarea: nace en "Por iniciar" (backlog). Crear nunca activa el cronómetro (P-010).
+ * Si se pide iniciar, la pasa a "Pendientes" con start_task (sin cronómetro). Si el insert
+ * funciona y el start falla, NO lanza: la tarea ya existe y un reintento del formulario la
+ * duplicaría (hallazgo de claude-review).
  */
 export async function createTask(input: NewTask, startNow: boolean): Promise<CreatedTask> {
   const row = newTaskSchema.parse(input);
   const created = unwrap(await supabase.from('tasks').insert(row).select('id').single()) as { id: string };
   if (!startNow) return { id: created.id };
   try {
-    await activateTask(created.id);
+    await startTask(created.id);
     return { id: created.id };
   } catch (e) {
     return { id: created.id, startError: `La tarea se guardó pero no se pudo iniciar: ${errorMessage(e)}` };

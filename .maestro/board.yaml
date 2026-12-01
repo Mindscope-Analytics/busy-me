@@ -6,7 +6,7 @@ appId: ${APP_ID}
 - launchApp
 - assertVisible:
     id: "home"
-# Crear tarea sin iniciar
+# Crear = registrar: nace en Por iniciar (toggle "Iniciar al guardar" apagado por defecto, P-010)
 - tapOn:
     id: "new-task"
 - tapOn:
@@ -15,10 +15,19 @@ appId: ${APP_ID}
 - tapOn:
     id: "area-Personal"
 - tapOn:
-    id: "start-now"
-- tapOn:
     id: "save-task"
 - assertVisible: "Tarea de ejemplo"
+# Tras crear: Activas sigue en (0), sin cronómetro
+- assertVisible: "Activas (0)"
+- assertVisible: "Nada activo"
+- assertNotVisible:
+    id: "pause"
+# Iniciar → Pendientes (sin cronómetro)
+- tapOn:
+    id: "start"
+- assertVisible: "Activas (0)"
+- assertNotVisible:
+    id: "pause"
 # Activar → aparece en Activas con cronómetro
 - tapOn:
     id: "activate"

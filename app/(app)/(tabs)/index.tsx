@@ -8,7 +8,7 @@ import { TimerBanners } from '@/components/TimerBanners';
 import { Banner, Button, Empty, SectionHeader, colors } from '@/components/ui';
 import { useBoard } from '@/hooks/useBoard';
 import { useNow } from '@/hooks/useNow';
-import { groupTasks, needsParallelConfirm, suggestNext } from '@/lib/board';
+import { groupTasks, needsParallelConfirm } from '@/lib/board';
 import { confirmAsync } from '@/lib/confirm';
 import * as q from '@/lib/queries';
 import type { BoardTask } from '@/lib/types';
@@ -83,7 +83,6 @@ export default function NowScreen() {
         {groups.active.length === 0 ? (
           <View testID="nothing-active">
             <Empty text={loading ? 'Cargando…' : 'Nada activo'} />
-            {suggestNext(groups).map((t) => card(t, [{ label: 'Activar', variant: 'primary', onPress: () => void activate(t), testID: 'activate' }]))}
           </View>
         ) : (
           groups.active.map((t) =>

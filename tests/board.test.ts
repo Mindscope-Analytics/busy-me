@@ -6,7 +6,6 @@ import {
   isLateEveningWithActive,
   needsParallelConfirm,
   recentlyDone,
-  suggestNext,
 } from '../lib/board';
 import type { BoardTask } from '../lib/types';
 
@@ -77,9 +76,14 @@ describe('groupTasks', () => {
     expect(b.backlog.map((t) => t.id)).toEqual(['b-2']);
     expect(b.pending).toHaveLength(0);
   });
-  it('sugiere las 3 más urgentes (pendientes antes que por iniciar)', () => {
-    expect(suggestNext(g).map((t) => t.id)).toEqual(['p-vencida', 'p-hoy', 'p-pronto-alta']);
-    expect(suggestNext({ ...g, pending: [] }).map((t) => t.id)).toEqual(['b-1', 'b-2']);
+  it('ninguna tarea aparece en dos secciones (P-010): activas, pendientes, por iniciar y completadas son disjuntas', () => {
+    const ids = [...g.active, ...g.pending, ...g.backlog, ...g.done].map((t) => t.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    // Con 0 activas tampoco hay sugeridas: la sección Activas queda vacía y nada se repite.
+    const none = groupTasks(tasks.filter((t) => !t.is_active), NOW);
+    expect(none.active).toHaveLength(0);
+    const idsNone = [...none.pending, ...none.backlog, ...none.done].map((t) => t.id);
+    expect(new Set(idsNone).size).toBe(idsNone.length);
   });
   it('completadas de los últimos 30 días', () => {
     expect(recentlyDone(g.done, NOW).map((t) => t.id)).toEqual(['d-nuevo']);
