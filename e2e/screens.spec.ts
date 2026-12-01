@@ -87,17 +87,24 @@ async function seed(page: Page) {
 
   const now = Date.now();
   const ymd = (days: number) => new Date(now + days * 86_400_000).toISOString().slice(0, 10);
+  // PostgREST exige que todas las filas de un insert masivo tengan las mismas claves.
+  const full = (t: Record<string, unknown>) => ({
+    requester_id: null,
+    work_type_id: null,
+    due_date: null,
+    ...t,
+  });
   const tasks = await api.insert<{ id: string; title: string }>('tasks', [
-    { title: 'Análisis de ejemplo para el área de trabajo', area_id: work, requester_id: r1.id, work_type_id: wt.id, due_date: ymd(3), priority: 1 },
-    { title: 'Tarea de estudio 2', area_id: study, due_date: ymd(1), priority: 2 },
-    { title: 'Soporte a un cliente de ejemplo', area_id: work, requester_id: r2.id, due_date: ymd(-1), priority: 1 },
-    { title: 'Reporte semanal de ejemplo', area_id: work, requester_id: r1.id, due_date: ymd(1), priority: 2 },
-    { title: 'Proyecto personal: rediseño', area_id: personal, due_date: ymd(4), priority: 3 },
-    { title: 'Propuesta de ejemplo', area_id: work, priority: 2 },
-    { title: 'Revisar capítulo de ejemplo', area_id: study, priority: 2 },
-    { title: 'Cotización de ejemplo', area_id: work, priority: 2 },
-    { title: 'Actualizar licencias de ejemplo', area_id: work, priority: 3 },
-    { title: 'Tarea completada de ejemplo', area_id: personal, priority: 2 },
+    full({ title: 'Análisis de ejemplo para el área de trabajo', area_id: work, requester_id: r1.id, work_type_id: wt.id, due_date: ymd(3), priority: 1 }),
+    full({ title: 'Tarea de estudio 2', area_id: study, due_date: ymd(1), priority: 2 }),
+    full({ title: 'Soporte a un cliente de ejemplo', area_id: work, requester_id: r2.id, due_date: ymd(-1), priority: 1 }),
+    full({ title: 'Reporte semanal de ejemplo', area_id: work, requester_id: r1.id, due_date: ymd(1), priority: 2 }),
+    full({ title: 'Proyecto personal: rediseño', area_id: personal, due_date: ymd(4), priority: 3 }),
+    full({ title: 'Propuesta de ejemplo', area_id: work, priority: 2 }),
+    full({ title: 'Revisar capítulo de ejemplo', area_id: study, priority: 2 }),
+    full({ title: 'Cotización de ejemplo', area_id: work, priority: 2 }),
+    full({ title: 'Actualizar licencias de ejemplo', area_id: work, priority: 3 }),
+    full({ title: 'Tarea completada de ejemplo', area_id: personal, priority: 2 }),
   ]);
   const id = (i: number) => tasks[i].id;
 
