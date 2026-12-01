@@ -29,9 +29,9 @@ test.describe('tablero', () => {
     const inSection = (section: string) => page.getByTestId(section).getByTestId(/^task-/).filter({ hasText: 'Tarea de ejemplo e2e' });
     const activeSection = page.getByTestId('section-active');
 
-    // Nace en Por iniciar: Activas sigue en (0), sin tarjetas ni cronómetro, solo "Nada activo".
+    // Nace en Por iniciar: Activas sigue en 0, sin tarjetas ni cronómetro, solo "Nada activo".
     await expect(inSection('section-backlog')).toBeVisible();
-    await expect(page.getByText('Activas (0)')).toBeVisible();
+    await expect(page.getByText('Activas · 0')).toBeVisible();
     await expect(page.getByTestId('nothing-active')).toBeVisible();
     await expect(activeSection.getByTestId(/^task-/)).toHaveCount(0);
     await expect(activeSection.getByTestId('clock')).toHaveCount(0);
@@ -41,7 +41,7 @@ test.describe('tablero', () => {
     await inSection('section-backlog').getByTestId('start').click();
     await expect(inSection('section-pending')).toBeVisible();
     await expect(inSection('section-backlog')).toHaveCount(0);
-    await expect(page.getByText('Activas (0)')).toBeVisible();
+    await expect(page.getByText('Activas · 0')).toBeVisible();
     await expect(activeSection.getByTestId('clock')).toHaveCount(0);
 
     // Activar = empezar a trabajar → Activas con cronómetro corriendo (H:MM:SS que avanza)
@@ -106,7 +106,7 @@ test.describe('tablero', () => {
     await expect(card).toBeVisible();
     await expect(card).toContainText('Solicitante 1');
     await expect(card).toContainText('Tipo A');
-    await expect(page.getByText('Activas (0)')).toBeVisible();
+    await expect(page.getByText('Activas · 0')).toBeVisible();
     await expect(page.getByTestId('section-active').getByTestId('clock')).toHaveCount(0);
     await expect(card.getByTestId('clock')).toHaveText(/^0m$/);
 
