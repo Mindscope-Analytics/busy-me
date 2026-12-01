@@ -47,9 +47,12 @@ export function Select({ label, value, options, onChange, noneLabel, placeholder
   async function create() {
     if (!onCreate || draft === null || busy) return;
     setBusy(true);
-    const id = await onCreate(draft);
-    setBusy(false);
-    if (id) pick(id);
+    try {
+      const id = await onCreate(draft);
+      if (id) pick(id);
+    } finally {
+      setBusy(false); // aunque onCreate lance, "Guardar" vuelve a habilitarse (claude-review PR 12)
+    }
   }
 
   return (
