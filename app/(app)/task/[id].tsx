@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { Button, Chip, Empty, SectionHeader, colors } from '@/components/ui';
+import { Button, AreaChip, Empty, SectionHeader, colors } from '@/components/ui';
 import { useBoard } from '@/hooks/useBoard';
 import { useNow } from '@/hooks/useNow';
 import { displayedClockSeconds } from '@/lib/board';
@@ -79,16 +79,16 @@ export default function TaskDetailScreen() {
       <Text style={styles.label}>Prioridad</Text>
       <View style={styles.wrap}>
         {([1, 2, 3] as Priority[]).map((p) => (
-          <Chip key={p} label={p === 1 ? 'Alta' : p === 2 ? 'Media' : 'Baja'} selected={task.priority === p} onPress={() => void run(() => q.updateTask(task.id, { priority: p }))} />
+          <AreaChip key={p} name={p === 1 ? 'Alta' : p === 2 ? 'Media' : 'Baja'} selected={task.priority === p} onPress={() => void run(() => q.updateTask(task.id, { priority: p }))} />
         ))}
       </View>
 
       <Text style={styles.label}>Área</Text>
       <View style={styles.wrap}>
         {catalogs.areas.map((a) => (
-          <Chip
+          <AreaChip
             key={a.id}
-            label={a.name}
+            name={a.name}
             color={a.color}
             selected={a.id === task.area_id}
             onPress={() => void run(() => q.updateTask(task.id, { area_id: a.id, requester_id: null, work_type_id: null }))}
@@ -98,9 +98,9 @@ export default function TaskDetailScreen() {
 
       <Text style={styles.label}>Solicitante</Text>
       <View style={styles.wrap}>
-        <Chip label="Nadie" selected={task.requester_id === null} onPress={() => void run(() => q.updateTask(task.id, { requester_id: null }))} />
+        <AreaChip name="Nadie" selected={task.requester_id === null} onPress={() => void run(() => q.updateTask(task.id, { requester_id: null }))} />
         {requesters.map((r) => (
-          <Chip key={r.id} label={r.name} selected={r.id === task.requester_id} onPress={() => void run(() => q.updateTask(task.id, { requester_id: r.id }))} />
+          <AreaChip key={r.id} name={r.name} selected={r.id === task.requester_id} onPress={() => void run(() => q.updateTask(task.id, { requester_id: r.id }))} />
         ))}
       </View>
 
@@ -108,9 +108,9 @@ export default function TaskDetailScreen() {
         <>
           <Text style={styles.label}>Tipo de trabajo</Text>
           <View style={styles.wrap}>
-            <Chip label="Sin tipo" selected={task.work_type_id === null} onPress={() => void run(() => q.updateTask(task.id, { work_type_id: null }))} />
+            <AreaChip name="Sin tipo" selected={task.work_type_id === null} onPress={() => void run(() => q.updateTask(task.id, { work_type_id: null }))} />
             {workTypes.map((w) => (
-              <Chip key={w.id} label={w.name} selected={w.id === task.work_type_id} onPress={() => void run(() => q.updateTask(task.id, { work_type_id: w.id }))} />
+              <AreaChip key={w.id} name={w.name} selected={w.id === task.work_type_id} onPress={() => void run(() => q.updateTask(task.id, { work_type_id: w.id }))} />
             ))}
           </View>
         </>
@@ -307,15 +307,15 @@ function ManualEntry({ now, onAdd }: { now: Date; onAdd: (started_at: string, en
 const styles = StyleSheet.create({
   content: { padding: 16, gap: 8, maxWidth: 640, width: '100%', alignSelf: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
-  label: { fontSize: 13, fontWeight: '700', color: colors.muted, marginTop: 12, textTransform: 'uppercase' },
+  label: { fontSize: 13, fontWeight: '700', color: colors.textSecondary, marginTop: 12, textTransform: 'uppercase' },
   input: { borderWidth: 1, borderColor: colors.border, borderRadius: 10, padding: 12, fontSize: 16, backgroundColor: colors.surface, minHeight: 44 },
   multiline: { minHeight: 88, textAlignVertical: 'top' },
   half: { flexGrow: 1, flexBasis: 180 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   totals: { fontSize: 18, fontWeight: '700', color: colors.text },
-  muted: { color: colors.muted },
+  muted: { color: colors.textSecondary },
   entry: { gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, marginTop: 8 },
-  entryOpen: { borderColor: '#93c5fd', backgroundColor: colors.activeBg },
+  entryOpen: { borderColor: '#93c5fd', backgroundColor: colors.ceruleanTint },
   entryHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   entryClock: { fontWeight: '600', color: colors.text },
   error: { color: colors.overdue },

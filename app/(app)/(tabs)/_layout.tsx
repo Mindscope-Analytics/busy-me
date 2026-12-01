@@ -8,7 +8,7 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: colors.primary,
+        tabBarActiveTintColor: colors.cerulean,
         tabBarLabelStyle: { fontSize: 13, fontWeight: '600' },
         tabBarStyle: { height: 60, paddingBottom: 8, paddingTop: 6 },
       }}

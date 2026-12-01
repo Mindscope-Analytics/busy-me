@@ -45,5 +45,5 @@ export default function DoneScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 16 },
   h1: { fontSize: 28, fontWeight: '800', color: colors.text, paddingTop: 12 },
-  muted: { color: colors.muted, marginBottom: 8 },
+  muted: { color: colors.textSecondary, marginBottom: 8 },
 });
