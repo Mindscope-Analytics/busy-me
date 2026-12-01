@@ -15,37 +15,53 @@ const uniqueEmail = () => `e2e-${Date.now()}-${Math.random().toString(36).slice(
 test.describe('tablero', () => {
   test.skip(!process.env.E2E_SUPABASE, 'requiere Supabase local (E2E_SUPABASE=1)');
 
-  test('crear → activar → cronómetro → pausar → pendientes → finalizar → completadas', async ({ page }) => {
+  test('crear → Por iniciar → Iniciar → Pendientes → Activar → Activas → Pausar → Pendientes → Finalizar → Completadas', async ({ page }) => {
     await login(page);
     await createDefaultAreas(page);
 
-    // Crear tarea sin iniciar
+    // Crear = registrar. El toggle "Iniciar al guardar" nace APAGADO (P-010).
     await page.getByTestId('new-task').click();
     await page.getByTestId('title').fill('Tarea de ejemplo e2e');
     await page.getByTestId('area-Personal').click();
-    await page.getByTestId('start-now').click(); // apaga "Iniciar al guardar"
+    await expect(page.getByTestId('start-now').getByRole('switch')).not.toBeChecked();
     await page.getByTestId('save-task').click();
 
     const inSection = (section: string) => page.getByTestId(section).getByTestId(/^task-/).filter({ hasText: 'Tarea de ejemplo e2e' });
-    // Sin "Iniciar al guardar" la tarea nace en Por iniciar
-    await expect(inSection('section-backlog')).toBeVisible();
+    const activeSection = page.getByTestId('section-active');
 
-    // Activar → aparece en Activas con cronómetro corriendo (H:MM:SS que avanza)
-    await inSection('section-backlog').getByTestId('activate').click();
+    // Nace en Por iniciar: Activas sigue en (0), sin tarjetas ni cronómetro, solo "Nada activo".
+    await expect(inSection('section-backlog')).toBeVisible();
+    await expect(page.getByText('Activas (0)')).toBeVisible();
+    await expect(page.getByTestId('nothing-active')).toBeVisible();
+    await expect(activeSection.getByTestId(/^task-/)).toHaveCount(0);
+    await expect(activeSection.getByTestId('clock')).toHaveCount(0);
+    await expect(inSection('section-pending')).toHaveCount(0);
+
+    // Iniciar = aceptar el trabajo → Pendientes, sin cronómetro.
+    await inSection('section-backlog').getByTestId('start').click();
+    await expect(inSection('section-pending')).toBeVisible();
+    await expect(inSection('section-backlog')).toHaveCount(0);
+    await expect(page.getByText('Activas (0)')).toBeVisible();
+    await expect(activeSection.getByTestId('clock')).toHaveCount(0);
+
+    // Activar = empezar a trabajar → Activas con cronómetro corriendo (H:MM:SS que avanza)
+    await inSection('section-pending').getByTestId('activate').click();
     const active = inSection('section-active');
     await expect(active).toBeVisible();
-    await expect(inSection('section-backlog')).toHaveCount(0);
+    await expect(inSection('section-pending')).toHaveCount(0);
     const clock = active.getByTestId('clock');
     await expect(clock).toHaveText(/^0:00:\d\d$/);
     const first = await clock.textContent();
     await expect(clock).not.toHaveText(first ?? '', { timeout: 5_000 });
 
-    // Pausar → aparece en Pendientes con reloj acumulado (Xm). Sin activas, la sección "Activas"
-    // muestra "Nada activo" + sugeridas (la misma tarea puede aparecer ahí como sugerencia).
+    // Pausar → Pendientes con reloj acumulado (Xm). Con 0 activas solo "Nada activo", sin
+    // sugeridas: la tarea no se repite en dos secciones.
     await active.getByTestId('pause').click();
     const pending = inSection('section-pending');
     await expect(pending).toBeVisible();
     await expect(page.getByTestId('nothing-active')).toBeVisible();
+    await expect(activeSection.getByTestId(/^task-/)).toHaveCount(0);
+    await expect(page.getByTestId(/^task-/).filter({ hasText: 'Tarea de ejemplo e2e' })).toHaveCount(1);
     await expect(pending.getByTestId('clock')).toHaveText(/^\d+m$/);
 
     // Finalizar → desaparece de Ahora y aparece en Completadas
@@ -83,17 +99,24 @@ test.describe('tablero', () => {
     await page.getByTestId('save-work-type').click();
     await expect(page.getByTestId('work-type-name')).toHaveCount(0);
 
-    // "Iniciar al guardar" queda encendido → nace activa con cronómetro
+    // Encender "Iniciar al guardar (pasa a Pendientes)" → nace en Pendientes, NO activa (P-010)
+    await page.getByTestId('start-now').click();
     await page.getByTestId('save-task').click();
-    const card = page.getByTestId('section-active').getByTestId(/^task-/).filter({ hasText: 'Tarea con solicitante e2e' });
+    const card = page.getByTestId('section-pending').getByTestId(/^task-/).filter({ hasText: 'Tarea con solicitante e2e' });
     await expect(card).toBeVisible();
     await expect(card).toContainText('Solicitante 1');
     await expect(card).toContainText('Tipo A');
-    await expect(card.getByTestId('clock')).toHaveText(/^0:00:\d\d$/);
+    await expect(page.getByText('Activas (0)')).toBeVisible();
+    await expect(page.getByTestId('section-active').getByTestId('clock')).toHaveCount(0);
+    await expect(card.getByTestId('clock')).toHaveText(/^0m$/);
 
-    // Detalle: un tramo abierto; agregar tramo manual (1 h por defecto) → dos tramos y reloj ≥ 1 h
+    // Detalle: Activar abre un tramo; agregar tramo manual (1 h por defecto) → dos tramos y reloj ≥ 1 h
     await card.getByTestId('open-task').click();
     await expect(page.getByTestId('task-detail')).toBeVisible();
+    await expect(page.getByTestId('task-status')).toContainText('pendiente');
+    await expect(page.getByTestId('time-entry')).toHaveCount(0);
+    const detail = page.getByTestId('task-detail');
+    await detail.getByRole('button', { name: 'Activar' }).click();
     await expect(page.getByTestId('task-status')).toContainText('activa');
     await expect(page.getByTestId('time-entry')).toHaveCount(1);
     await page.getByTestId('add-entry').click();
@@ -103,7 +126,6 @@ test.describe('tablero', () => {
     await expect(page.getByTestId('totals')).toHaveText(/^Reloj 1:0\d:\d\d · Asignado/);
 
     // Pausar → pendiente; Finalizar → completada; Reabrir → pendiente (desde el detalle)
-    const detail = page.getByTestId('task-detail');
     await detail.getByRole('button', { name: 'Pausar' }).click();
     await expect(page.getByTestId('task-status')).toContainText('pendiente');
     await detail.getByRole('button', { name: 'Finalizar' }).click();

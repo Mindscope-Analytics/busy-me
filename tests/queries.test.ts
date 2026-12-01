@@ -58,16 +58,25 @@ describe('createTask', () => {
     expect(r).toEqual({ id: TASK });
     expect(mock.calls.map((c) => c.table ?? c.rpc)).toEqual(['tasks']);
   });
-  it('con iniciar: insert + activate_task con el id creado', async () => {
+  it('con iniciar: insert + start_task (pasa a Pendientes, sin cronómetro) con el id creado', async () => {
     mock.push({ data: { id: TASK } });
     mock.push({ data: null });
     const r = await q.createTask(baseTask, true);
     expect(r).toEqual({ id: TASK });
-    expect(mock.calls[1]).toMatchObject({ rpc: 'activate_task', args: { p_task_id: TASK } });
+    expect(mock.calls).toHaveLength(2);
+    expect(mock.calls[1]).toMatchObject({ rpc: 'start_task', args: { p_task_id: TASK } });
   });
-  it('si el activate falla NO lanza: devuelve el id y un aviso (un reintento no duplica)', async () => {
+  it('crear nunca llama a activate_task, con o sin iniciar (P-010)', async () => {
     mock.push({ data: { id: TASK } });
-    mock.push({ error: { message: 'task is done and cannot be activated' } });
+    mock.push({ data: null });
+    await q.createTask(baseTask, true);
+    mock.push({ data: { id: TASK } });
+    await q.createTask(baseTask, false);
+    expect(mock.calls.map((c) => c.rpc).filter(Boolean)).toEqual(['start_task']);
+  });
+  it('si el start falla NO lanza: devuelve el id y un aviso (un reintento no duplica)', async () => {
+    mock.push({ data: { id: TASK } });
+    mock.push({ error: { message: 'task is done and cannot be started' } });
     const r = await q.createTask(baseTask, true);
     expect(r.id).toBe(TASK);
     expect(r.startError).toMatch(/se guardó pero no se pudo iniciar/);

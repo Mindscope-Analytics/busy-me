@@ -20,7 +20,7 @@ export default function NewTaskScreen() {
   const [workTypeId, setWorkTypeId] = useState<string | null>(null);
   const [due, setDue] = useState<string>('');
   const [priority, setPriority] = useState<Priority>(2);
-  const [startNow, setStartNow] = useState(true);
+  const [startNow, setStartNow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -210,7 +210,7 @@ export default function NewTaskScreen() {
         </View>
 
         <View style={styles.switchRow}>
-          <Text style={styles.text}>Iniciar al guardar (arranca el cronómetro)</Text>
+          <Text style={styles.text}>Iniciar al guardar (pasa a Pendientes)</Text>
           <Switch value={startNow} onValueChange={setStartNow} testID="start-now" />
         </View>
 

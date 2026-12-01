@@ -1,6 +1,7 @@
 /**
- * Lógica pura del tablero "Ahora": agrupación, orden, sugerencias y avisos de cronómetro
- * olvidado. Sin React ni Supabase: se prueba con jest.
+ * Lógica pura del tablero "Ahora": agrupación, orden y avisos de cronómetro olvidado. Sin React
+ * ni Supabase: se prueba con jest. Cada tarea cae en exactamente una sección (sin sugeridas que
+ * dupliquen tarjetas, P-010).
  */
 import type { BoardTask } from './types';
 import { businessHour, daysToDue, dueTone, secondsSince } from './time';
@@ -48,11 +49,6 @@ export function groupTasks(tasks: BoardTask[], now: Date, areaId: string | null 
     .filter((t) => t.status === 'done')
     .sort((a, b) => (b.completed_at ?? '').localeCompare(a.completed_at ?? ''));
   return { active, pending, backlog, done };
-}
-
-/** Top N sugeridas cuando no hay nada activo: pendientes primero, luego por iniciar. */
-export function suggestNext(groups: BoardGroups, n = 3): BoardTask[] {
-  return [...groups.pending, ...groups.backlog].slice(0, n);
 }
 
 /** Completadas de los últimos `days` días (por completed_at). */
