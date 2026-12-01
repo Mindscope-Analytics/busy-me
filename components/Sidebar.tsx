@@ -1,6 +1,6 @@
 import { router, usePathname } from 'expo-router';
 import { Timer } from 'lucide-react-native';
-import { useMemo } from 'react';
+import { Fragment, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Dot } from '@/components/ui';
 import { useBoard } from '@/hooks/useBoard';
@@ -22,6 +22,28 @@ export function Sidebar() {
   const counts = useMemo(() => openCountByArea(tasks), [tasks]);
   const current = pathname === '/' ? '/' : pathname.startsWith('/done') ? '/done' : pathname.startsWith('/settings') ? '/settings' : null;
 
+  const navItem = (item: { route: Route; label: string }) => {
+    const selected = current === item.route;
+    return (
+      <Pressable
+        key={item.route}
+        onPress={() => router.navigate(item.route)}
+        accessibilityRole="tab"
+        accessibilityLabel={item.label}
+        accessibilityState={{ selected }}
+        testID={`nav-${item.label}`}
+        style={({ pressed }) => [styles.item, selected && styles.itemSelected, pressed && styles.pressed]}
+      >
+        <Text style={[styles.itemText, selected && styles.itemTextSelected]}>{item.label}</Text>
+        {item.route === '/' && activeCount > 0 ? (
+          <Text style={styles.badge} testID="sidebar-active-count">
+            {activeCount} {activeCount === 1 ? 'activa' : 'activas'}
+          </Text>
+        ) : null}
+      </Pressable>
+    );
+  };
+
   return (
     <View style={styles.aside} accessibilityRole="menu" testID="sidebar">
       <View style={styles.brand}>
@@ -31,32 +53,19 @@ export function Sidebar() {
         <Text style={styles.brandText}>Busy Me</Text>
       </View>
 
+      {/* Orden de la referencia: Ahora · Completadas · Métricas (pronto) · Ajustes */}
       <View style={styles.nav} accessibilityRole="tablist" accessibilityLabel="Principal">
-        {NAV.map((item) => {
-          const selected = current === item.route;
-          return (
-            <Pressable
-              key={item.route}
-              onPress={() => router.navigate(item.route)}
-              accessibilityRole="tab"
-              accessibilityLabel={item.label}
-              accessibilityState={{ selected }}
-              testID={`nav-${item.label}`}
-              style={({ pressed }) => [styles.item, selected && styles.itemSelected, pressed && styles.pressed]}
-            >
-              <Text style={[styles.itemText, selected && styles.itemTextSelected]}>{item.label}</Text>
-              {item.route === '/' && activeCount > 0 ? (
-                <Text style={styles.badge} testID="sidebar-active-count">
-                  {activeCount} {activeCount === 1 ? 'activa' : 'activas'}
-                </Text>
-              ) : null}
-            </Pressable>
-          );
-        })}
-        <View style={styles.item} accessibilityState={{ disabled: true }}>
-          <Text style={styles.itemText}>Métricas</Text>
-          <Text style={styles.soon}>pronto</Text>
-        </View>
+        {NAV.map((item, i) => (
+          <Fragment key={item.route}>
+            {i === NAV.length - 1 ? (
+              <View style={styles.item} accessibilityState={{ disabled: true }}>
+                <Text style={styles.itemText}>Métricas</Text>
+                <Text style={styles.soon}>pronto</Text>
+              </View>
+            ) : null}
+            {navItem(item)}
+          </Fragment>
+        ))}
       </View>
 
       {catalogs.areas.length > 0 ? (

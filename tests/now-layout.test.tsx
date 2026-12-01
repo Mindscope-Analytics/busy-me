@@ -65,7 +65,7 @@ describe('Ahora en celular (390 px)', () => {
     expect(within(pending).getByText('Vencida hace 1 d')).toBeTruthy();
     expect(within(pending).getByText('Vence mañana')).toBeTruthy();
     expect(within(pending).queryByText('Solicitante')).toBeNull();
-    expect(within(within(pending).getByTestId('task-pen-1')).getByTestId('clock')).toHaveTextContent('2h 05m');
+    expect(within(pending).queryAllByTestId('clock')).toHaveLength(0); // el tiempo acumulado vive en el detalle (referencia)
   });
 
   it('"Por iniciar · 4 tareas" colapsado; al tocar se expande con Iniciar', async () => {

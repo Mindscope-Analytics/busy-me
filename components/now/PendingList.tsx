@@ -16,7 +16,7 @@ export interface PendingProps {
   onOpen: (t: BoardTask) => void;
 }
 
-/** Celular: lista blanca con filas (título, punto + solicitante/área + badge) y botón Activar. */
+/** Celular: lista blanca con filas (título, punto + solicitante/área + badge) y botón Activar. El tiempo acumulado vive en el detalle. */
 export function PendingList({ tasks, now, areaOf, requesterOf, onActivate, onOpen }: PendingProps) {
   if (tasks.length === 0) return <Empty text="Sin pendientes" />;
   return (
@@ -25,7 +25,6 @@ export function PendingList({ tasks, now, areaOf, requesterOf, onActivate, onOpe
         const area = areaOf(t);
         const requester = requesterOf(t);
         const days = daysToDue(t.due_date, now);
-        const clock = displayedClockSeconds(t, now);
         return (
           <View key={t.id} style={[styles.row, i < tasks.length - 1 && styles.rowDivider]} testID={`task-${t.id}`} accessibilityLabel={t.title}>
             <Pressable onPress={() => onOpen(t)} accessibilityRole="button" accessibilityLabel={t.title} testID="open-task" style={styles.body}>
@@ -39,11 +38,6 @@ export function PendingList({ tasks, now, areaOf, requesterOf, onActivate, onOpe
                   {days === null || days > 3 ? ` · ${days === null ? 'sin fecha' : `vence en ${days} d`}` : ''}
                 </Text>
                 {days !== null && days <= 3 ? <DueBadge days={days} /> : null}
-                {clock > 0 ? (
-                  <Text style={[type.monoSm, styles.clock]} testID="clock">
-                    {formatHm(clock)}
-                  </Text>
-                ) : null}
               </View>
             </Pressable>
             <Button label="Activar" variant="tint" size="sm" onPress={() => onActivate(t)} icon={<Play size={14} color={colors.ceruleanHover} fill={colors.ceruleanHover} strokeWidth={0} />} testID="activate" />

@@ -111,7 +111,8 @@ const styles = StyleSheet.create({
   bannerInfo: { backgroundColor: colors.ceruleanTint, borderColor: '#C7D9FB' },
   bannerText: { fontFamily: fonts.text, fontSize: 14, lineHeight: 20, color: colors.text },
   bannerActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  input: { height: 46, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, fontFamily: fonts.text, fontSize: 15, color: colors.text, backgroundColor: colors.surface },
+  // minWidth 0: en web un <input> no encoge por debajo de su ancho intrínseco dentro de una fila flex.
+  input: { minWidth: 0, height: 46, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, fontFamily: fonts.text, fontSize: 15, color: colors.text, backgroundColor: colors.surface },
   inputMultiline: { height: undefined, minHeight: 88, paddingVertical: 10, textAlignVertical: 'top' },
   inputFocused: { borderWidth: 2, borderColor: colors.cerulean, paddingHorizontal: 11 },
   settingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: 12, paddingHorizontal: 14, borderRadius: radius.md, backgroundColor: colors.background },
