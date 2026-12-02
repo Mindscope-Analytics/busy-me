@@ -105,8 +105,9 @@ end;
 $$;
 
 -- update_task_times: corrige started_at (y completed_at si la tarea está done).
--- null conserva el valor actual. Una tarea backlog no tiene inicio que corregir; una started no
--- acepta completed_at (para cerrarla está complete_task).
+-- null conserva el valor actual. Solo tareas started o done (backlog no tiene inicio; cancelled
+-- queda para una RPC futura, claude-review PR 16); una started no acepta completed_at (para
+-- cerrarla está complete_task).
 create or replace function public.update_task_times(
   p_task_id      uuid,
   p_started_at   timestamptz default null,
@@ -123,11 +124,11 @@ declare
 begin
   perform set_config('busy_me.via_rpc', '1', true);
   t := private.lock_own_task(p_task_id);
-  if t.status = 'backlog' then
-    raise exception 'task is backlog and has no started_at to update' using errcode = 'P0001';
+  if t.status not in ('started', 'done') then
+    raise exception 'task is % and has no times to update', t.status using errcode = 'P0001';
   end if;
-  if t.status not in ('done', 'cancelled') and p_completed_at is not null then
-    raise exception 'task is % and cannot take completed_at', t.status using errcode = 'P0001';
+  if t.status = 'started' and p_completed_at is not null then
+    raise exception 'task is started and cannot take completed_at' using errcode = 'P0001';
   end if;
   v_started   := coalesce(p_started_at, t.started_at);
   v_completed := coalesce(p_completed_at, t.completed_at);

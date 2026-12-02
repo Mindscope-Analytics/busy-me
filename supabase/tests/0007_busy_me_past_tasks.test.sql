@@ -1,14 +1,20 @@
 -- Busy Me (P-013): register_past_task, update_task_times y borrado de tareas en cascada, con dos usuarios.
 begin;
-select plan(33);
+select plan(34);
 
 insert into auth.users (instance_id, id, aud, role, email, created_at, updated_at) values
   ('00000000-0000-0000-0000-000000000000', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'authenticated', 'authenticated', 'user_a@example.com', now(), now()),
   ('00000000-0000-0000-0000-000000000000', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'authenticated', 'authenticated', 'user_b@example.com', now(), now());
 
+-- Una tarea cancelled de A (ninguna RPC la crea todavía: se inserta como postgres bajo via_rpc).
+select set_config('busy_me.via_rpc', '1', true);
+insert into public.areas (id, user_id, name) values ('a0000000-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Área A');
+insert into public.tasks (id, user_id, area_id, title, status, started_at, completed_at) values
+  ('a0000000-0000-0000-0000-000000000013', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'a0000000-0000-0000-0000-000000000001', 'Tarea cancelada', 'cancelled', '2026-01-12 09:00-06', '2026-01-12 10:00-06');
+select set_config('busy_me.via_rpc', '', true);
+
 select set_config('request.jwt.claims', '{"sub":"aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa","role":"authenticated"}', true);
 set local role authenticated;
-insert into public.areas (id, name) values ('a0000000-0000-0000-0000-000000000001', 'Área A');
 insert into public.requesters (id, area_id, name) values ('a0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', 'Solicitante 1');
 
 -- register_past_task: éxito con dos tramos en días distintos ---------------------------------
@@ -90,7 +96,9 @@ insert into public.tasks (id, area_id, title) values
   ('a0000000-0000-0000-0000-000000000012', 'a0000000-0000-0000-0000-000000000001', 'Tarea started');
 select public.start_task('a0000000-0000-0000-0000-000000000012');
 select throws_ok($$ select public.update_task_times('a0000000-0000-0000-0000-000000000011', '2026-01-12 09:00-06'::timestamptz, null) $$,
-  'P0001', null, 'una tarea backlog no tiene inicio que corregir');
+  'P0001', 'task is backlog and has no times to update', 'una tarea backlog no tiene inicio que corregir');
+select throws_ok($$ select public.update_task_times('a0000000-0000-0000-0000-000000000013', '2026-01-12 08:00-06'::timestamptz, null) $$,
+  'P0001', 'task is cancelled and has no times to update', 'una tarea cancelled tampoco se corrige (claude-review PR 16)');
 select throws_ok($$ select public.update_task_times('a0000000-0000-0000-0000-000000000012', null, '2026-01-12 09:00-06'::timestamptz) $$,
   'P0001', null, 'una tarea started no acepta completed_at');
 select is(
