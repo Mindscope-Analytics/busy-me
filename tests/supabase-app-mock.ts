@@ -3,6 +3,7 @@
  * sesión fija, Realtime inerte y consultas que resuelven filas por tabla (vacío por defecto).
  * Complementa a supabase-mock.ts (cola de respuestas para lib/queries).
  */
+import { toBusinessDate } from '../lib/time';
 import type { BoardTask } from '../lib/types';
 
 export const TEST_USER_ID = '00000000-0000-4000-8000-000000000001';
@@ -44,8 +45,8 @@ export function makeTask(partial: Partial<BoardTask> & { id: string }): BoardTas
 export function boardFixture(now = new Date()): BoardTask[] {
   const iso = (minutesAgo: number) => new Date(now.getTime() - minutesAgo * 60_000).toISOString();
   const ymd = (days: number) => {
-    const d = new Date(now.getTime() + days * 86_400_000);
-    return d.toISOString().slice(0, 10);
+    // Día de negocio (America/Mexico_City), no UTC: cerca de medianoche UTC difieren.
+    return toBusinessDate(new Date(now.getTime() + days * 86_400_000));
   };
   return [
     makeTask({ id: 'act-1', title: 'Tarea activa 1', is_active: true, active_since: iso(84), requester_id: TEST_REQUESTER_ID, due_date: ymd(3) }),
