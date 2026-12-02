@@ -12,7 +12,7 @@ export interface AreaChipProps {
   testID?: string;
 }
 
-/** Chip de área: punto de color + nombre. Seleccionado = navy con texto blanco. */
+/** Chip de área: punto de color + nombre completo (nunca se trunca). Seleccionado = navy con texto blanco. */
 export function AreaChip({ name, color, selected, onPress, shape = 'pill', testID }: AreaChipProps) {
   return (
     <Pressable
@@ -31,21 +31,19 @@ export function AreaChip({ name, color, selected, onPress, shape = 'pill', testI
       ]}
     >
       {color ? <View style={[styles.dot, { backgroundColor: color }]} /> : null}
-      <Text style={[styles.text, selected && styles.textSelected]} numberOfLines={1}>
-        {name}
-      </Text>
+      <Text style={[styles.text, selected && styles.textSelected]}>{name}</Text>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  base: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1 },
-  pill: { height: 32, paddingHorizontal: 12, borderRadius: radius.pill },
-  rounded: { height: 36, paddingHorizontal: 12, borderRadius: radius.sm },
+  base: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, maxWidth: '100%' },
+  pill: { minHeight: 32, paddingVertical: 6, paddingHorizontal: 12, borderRadius: radius.pill },
+  rounded: { minHeight: 36, paddingVertical: 8, paddingHorizontal: 12, borderRadius: radius.sm },
   idle: { backgroundColor: colors.surface, borderColor: colors.border },
   selected: { backgroundColor: colors.navy, borderColor: colors.navy },
   pressed: { opacity: 0.8 },
   dot: { width: 8, height: 8, borderRadius: 4 },
-  text: { fontFamily: fonts.text, fontSize: 13, color: colors.text },
+  text: { fontFamily: fonts.text, fontSize: 13, lineHeight: 18, color: colors.text, flexShrink: 1 },
   textSelected: { fontFamily: fonts.textMedium, color: colors.onNavy },
 });

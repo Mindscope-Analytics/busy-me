@@ -59,13 +59,31 @@ export async function sessionToken(page: Page): Promise<string> {
   return token;
 }
 
+/** TimePicker (P-013): abre la hoja, elige hora y minutos (pasos de 5) y confirma. */
+export async function pickTime(page: Page, testID: string, hour: number, minute: number) {
+  await page.getByTestId(testID).click();
+  await page.getByTestId(`${testID}-hour-${hour}`).click();
+  await page.getByTestId(`${testID}-minute-${minute}`).click();
+  await page.getByTestId(`${testID}-done`).click();
+  await expect(page.getByTestId(`${testID}-done`)).toHaveCount(0);
+}
+
+/** DatePicker (P-013): abre el calendario y toca el día (navega al mes anterior si hace falta). */
+export async function pickDate(page: Page, testID: string, ymd: string) {
+  await page.getByTestId(testID).click();
+  const day = page.getByTestId(`${testID}-calendar-day-${ymd}`);
+  if ((await day.count()) === 0) await page.getByTestId(`${testID}-calendar-prev`).click();
+  await day.click();
+  await expect(page.getByTestId(`${testID}-calendar`)).toHaveCount(0);
+}
+
 /**
  * Cliente PostgREST mínimo para sembrar datos de prueba con la sesión del usuario (RLS aplica;
  * user_id lo pone el trigger). Solo lo usan los e2e: la app nunca pasa por aquí.
  */
 export function restClient(token: string) {
   const headers = { apikey: ANON_KEY, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-  async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown, prefer?: string): Promise<T> {
+  async function call<T>(method: 'GET' | 'POST' | 'PATCH', path: string, body?: unknown, prefer?: string): Promise<T> {
     const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
       method,
       headers: prefer ? { ...headers, Prefer: prefer } : headers,
@@ -79,5 +97,6 @@ export function restClient(token: string) {
     select: <T>(table: string, query: string) => call<T[]>('GET', `${table}?${query}`),
     insert: <T>(table: string, rows: unknown[]) => call<T[]>('POST', table, rows, 'return=representation'),
     rpc: (fn: string, args: Record<string, unknown>) => call<unknown>('POST', `rpc/${fn}`, args),
+    update: (table: string, query: string, patch: Record<string, unknown>) => call<null>('PATCH', `${table}?${query}`, patch),
   };
 }

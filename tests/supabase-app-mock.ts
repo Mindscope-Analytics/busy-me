@@ -88,14 +88,23 @@ export function createAppSupabaseMock(opts: AppMockOptions) {
     ? { user: { id: TEST_USER_ID, email: 'usuario@example.com' }, access_token: 't', refresh_token: 'r' }
     : null;
   const subscriptions: string[] = [];
+  /** Consultas y RPC realizadas (para afirmar que una acción llamó a la base). */
+  const calls: { table: string; methods: string[]; args: unknown[][] }[] = [];
+  const rpcCalls: { fn: string; args: unknown }[] = [];
 
   function builder(table: string) {
+    const call = { table, methods: [] as string[], args: [] as unknown[][] };
+    calls.push(call);
     const b: Record<string, unknown> = {
       then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
         Promise.resolve({ data: rows[table] ?? [], error: null }).then(resolve, reject),
     };
     for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'is', 'order', 'limit', 'single']) {
-      b[m] = () => b;
+      b[m] = (...args: unknown[]) => {
+        call.methods.push(m);
+        call.args.push(args);
+        return b;
+      };
     }
     return b;
   }
@@ -110,6 +119,8 @@ export function createAppSupabaseMock(opts: AppMockOptions) {
 
   return {
     subscriptions,
+    calls,
+    rpcCalls,
     client: {
       auth: {
         getSession: async () => ({ data: { session }, error: null }),
@@ -119,7 +130,10 @@ export function createAppSupabaseMock(opts: AppMockOptions) {
       channel: () => channel,
       removeChannel: async () => 'ok',
       from: (table: string) => builder(table),
-      rpc: async () => ({ data: null, error: null }),
+      rpc: async (fn: string, args?: unknown) => {
+        rpcCalls.push({ fn, args });
+        return { data: { id: TEST_TASK_ID }, error: null };
+      },
     },
   };
 }

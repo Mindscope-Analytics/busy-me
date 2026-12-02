@@ -1,0 +1,153 @@
+/**
+ * Formulario "Ya la hice" (P-013): tramos en borrador (fecha + HH:mm en America/Mexico_City),
+ * conversión a instantes y las mismas validaciones que register_past_task en la base, para
+ * avisar antes de llamar. Funciones puras: se prueban con jest.
+ */
+import { addMinutesClamped, isValidClock, normalizeClock } from './calendar';
+import { formatBusinessTime, parseBusinessDateTime, toBusinessDate } from './time';
+
+export interface DraftEntry {
+  /** 'YYYY-MM-DD' del inicio. */
+  date: string;
+  /** 'HH:mm'. */
+  start: string;
+  /** 'HH:mm'. */
+  end: string;
+  /** 'YYYY-MM-DD' del fin si termina otro día (cronómetro nocturno); por defecto = date. */
+  endDate?: string;
+  note?: string;
+}
+
+export interface DraftMoment {
+  date: string;
+  time: string;
+}
+
+export interface IsoEntry {
+  started_at: string;
+  ended_at: string;
+  note: string | null;
+}
+
+/** Instante ISO de (fecha, hora) de negocio; null si algo no es válido. */
+export function momentToDate(m: DraftMoment): Date | null {
+  const t = normalizeClock(m.time);
+  if (!t) return null;
+  return parseBusinessDateTime(`${m.date} ${t}`);
+}
+
+export function entryToIso(e: DraftEntry): IsoEntry | null {
+  const s = momentToDate({ date: e.date, time: e.start });
+  const en = momentToDate({ date: e.endDate ?? e.date, time: e.end });
+  if (!s || !en) return null;
+  const note = (e.note ?? '').trim();
+  return { started_at: s.toISOString(), ended_at: en.toISOString(), note: note === '' ? null : note };
+}
+
+/** Borrador a partir de un tramo guardado (ISO) para editarlo con los pickers. */
+export function entryFromIso(started_at: string, ended_at: string, note: string | null = null): DraftEntry {
+  const s = new Date(started_at);
+  const e = new Date(ended_at);
+  const date = toBusinessDate(s);
+  const endDate = toBusinessDate(e);
+  return { date, start: formatBusinessTime(s), end: formatBusinessTime(e), endDate: endDate === date ? undefined : endDate, note: note ?? undefined };
+}
+
+/** Redondea hacia abajo a múltiplos de 5 min: la hora "ahora" nunca queda en el futuro. */
+export function floorToStep(at: Date, stepMinutes = 5): Date {
+  const ms = stepMinutes * 60_000;
+  return new Date(Math.floor(at.getTime() / ms) * ms);
+}
+
+/** Primer tramo por defecto: hoy, la última hora completa hasta ahora (redondeado a 5 min). */
+export function defaultEntry(now: Date): DraftEntry {
+  const end = floorToStep(now);
+  const start = new Date(end.getTime() - 3_600_000);
+  const date = toBusinessDate(end);
+  const startDate = toBusinessDate(start);
+  // Poco después de medianoche "hace una hora" cae en ayer: el tramo cruza el día (endDate = hoy).
+  return { date: startDate, start: formatBusinessTime(start), end: formatBusinessTime(end), endDate: startDate === date ? undefined : date };
+}
+
+/** Tramo siguiente: mismo día, arranca donde terminó el anterior y dura una hora (recortado al día). */
+export function nextEntry(prev: DraftEntry): DraftEntry {
+  const start = normalizeClock(prev.end) ?? '09:00';
+  return { date: prev.endDate ?? prev.date, start, end: addMinutesClamped(start, 60) };
+}
+
+export const PAST_WORK_ERRORS = {
+  invalid: 'Revisa la fecha y las horas del tramo.',
+  order: 'El fin de cada tramo debe ser posterior a su inicio.',
+  future: 'Los tramos no pueden estar en el futuro.',
+  overlap: 'Hay tramos que se traslapan.',
+  completedInvalid: 'Revisa la fecha y hora de término.',
+  completedFuture: 'La fecha de término no puede estar en el futuro.',
+  completedBeforeStart: 'La fecha de término no puede ser anterior al inicio del primer tramo.',
+  empty: 'Agrega al menos un tramo.',
+} as const;
+
+/**
+ * Valida los tramos y la fecha de término como lo hará la base (register_past_task). Devuelve el
+ * mensaje de error o null si todo está bien.
+ */
+export function validatePastWork(entries: DraftEntry[], completed: DraftMoment | null, now: Date): string | null {
+  if (entries.length === 0) return PAST_WORK_ERRORS.empty;
+  const iso: { s: number; e: number }[] = [];
+  for (const d of entries) {
+    if (!isValidClock(d.start) || !isValidClock(d.end)) return PAST_WORK_ERRORS.invalid;
+    const r = entryToIso(d);
+    if (!r) return PAST_WORK_ERRORS.invalid;
+    const s = new Date(r.started_at).getTime();
+    const e = new Date(r.ended_at).getTime();
+    if (e <= s) return PAST_WORK_ERRORS.order;
+    if (e > now.getTime()) return PAST_WORK_ERRORS.future;
+    iso.push({ s, e });
+  }
+  for (let i = 0; i < iso.length; i++) {
+    for (let j = i + 1; j < iso.length; j++) {
+      if (iso[i].s < iso[j].e && iso[j].s < iso[i].e) return PAST_WORK_ERRORS.overlap;
+    }
+  }
+  if (completed) {
+    const c = momentToDate(completed);
+    if (!c) return PAST_WORK_ERRORS.completedInvalid;
+    if (c.getTime() > now.getTime()) return PAST_WORK_ERRORS.completedFuture;
+    const first = Math.min(...iso.map((x) => x.s));
+    if (c.getTime() < first) return PAST_WORK_ERRORS.completedBeforeStart;
+  }
+  return null;
+}
+
+/** Inicio y término de una tarea (editor del detalle): inicio ≤ término, nada en el futuro. */
+export function validateTaskTimes(start: DraftMoment, end: DraftMoment, now: Date): string | null {
+  const s = momentToDate(start);
+  const e = momentToDate(end);
+  if (!s || !e) return PAST_WORK_ERRORS.completedInvalid;
+  if (s.getTime() > now.getTime() || e.getTime() > now.getTime()) return PAST_WORK_ERRORS.completedFuture;
+  if (e.getTime() < s.getTime()) return PAST_WORK_ERRORS.completedBeforeStart;
+  return null;
+}
+
+/** Fin del último tramo (por orden de fin) como momento de negocio: valor por defecto del término. */
+export function lastEndMoment(entries: DraftEntry[]): DraftMoment | null {
+  let best: { t: number; m: DraftMoment } | null = null;
+  for (const d of entries) {
+    const r = entryToIso(d);
+    if (!r) continue;
+    const t = new Date(r.ended_at).getTime();
+    if (!best || t > best.t) best = { t, m: { date: d.endDate ?? d.date, time: normalizeClock(d.end) ?? d.end } };
+  }
+  return best?.m ?? null;
+}
+
+/** Segundos sumados de los tramos válidos (para "Total Xh Ym" en el formulario). */
+export function totalSeconds(entries: DraftEntry[]): number {
+  let s = 0;
+  for (const d of entries) {
+    const r = entryToIso(d);
+    if (!r) continue;
+    const dur = (new Date(r.ended_at).getTime() - new Date(r.started_at).getTime()) / 1000;
+    if (dur > 0) s += dur;
+  }
+  return Math.floor(s);
+}

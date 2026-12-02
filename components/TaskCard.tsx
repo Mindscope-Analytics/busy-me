@@ -1,6 +1,7 @@
+import { Trash2 } from 'lucide-react-native';
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Button, Card, Dot, DueBadge } from '@/components/ui';
+import { Button, Card, Dot, DueBadge, IconButton } from '@/components/ui';
 import { displayedClockSeconds } from '@/lib/board';
 import { daysToDue, formatHm, formatHms, formatShortDate, toBusinessDate } from '@/lib/time';
 import type { Area, BoardTask, Requester, WorkType } from '@/lib/types';
@@ -15,10 +16,12 @@ export interface TaskCardProps {
   /** Botones de acción, ya decididos por la pantalla. */
   actions: { label: string; onPress: () => void; variant?: 'primary' | 'secondary' | 'tint' | 'success' | 'danger'; testID?: string }[];
   onOpen?: () => void;
+  /** Botón "Borrar tarea" (ícono) al final; la pantalla confirma antes de llamar. */
+  onDelete?: () => void;
 }
 
 /** Tarjeta genérica de tarea (Completadas): título, punto de área, meta, vencimiento y tiempo. */
-export const TaskCard = memo(function TaskCard({ task, now, area, requester, workType, actions, onOpen }: TaskCardProps) {
+export const TaskCard = memo(function TaskCard({ task, now, area, requester, workType, actions, onOpen, onDelete }: TaskCardProps) {
   const days = daysToDue(task.due_date, now);
   const clock = displayedClockSeconds(task, now);
   const done = task.status === 'done' && task.completed_at ? `completada el ${formatShortDate(toBusinessDate(new Date(task.completed_at)))}` : undefined;
@@ -46,6 +49,7 @@ export const TaskCard = memo(function TaskCard({ task, now, area, requester, wor
       {actions.map((a) => (
         <Button key={a.label} label={a.label} onPress={a.onPress} variant={a.variant ?? 'secondary'} size="sm" testID={a.testID} />
       ))}
+      {onDelete ? <IconButton icon={Trash2} label="Borrar tarea" variant="ghost" size={36} onPress={onDelete} testID="delete" /> : null}
     </Card>
   );
 });
