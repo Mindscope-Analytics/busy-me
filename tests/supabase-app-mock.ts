@@ -3,6 +3,7 @@
  * sesión fija, Realtime inerte y consultas que resuelven filas por tabla (vacío por defecto).
  * Complementa a supabase-mock.ts (cola de respuestas para lib/queries).
  */
+import { toBusinessDate } from '../lib/time';
 import type { BoardTask } from '../lib/types';
 
 export const TEST_USER_ID = '00000000-0000-4000-8000-000000000001';
@@ -32,12 +33,57 @@ export const testTask: BoardTask = {
   days_to_due: null,
 };
 
-const rows: Record<string, unknown[]> = {
-  v_tasks_board: [testTask],
-  areas: [{ id: TEST_AREA_ID, name: 'Área A', color: '#2E6FF2', track_by_type: false, sort_order: 0 }],
-};
+export const TEST_AREA_B_ID = '11111111-1111-4111-8111-222222222222';
+export const TEST_REQUESTER_ID = '33333333-3333-4333-8333-333333333333';
 
-export function createAppSupabaseMock(opts: { signedIn: boolean }) {
+/** Tarea ficticia a partir de la de ejemplo. */
+export function makeTask(partial: Partial<BoardTask> & { id: string }): BoardTask {
+  return { ...testTask, title: `Tarea ${partial.id}`, ...partial };
+}
+
+/** Tablero ficticio de P-011: 2 activas, 3 pendientes, 4 por iniciar y 1 completada. */
+export function boardFixture(now = new Date()): BoardTask[] {
+  const iso = (minutesAgo: number) => new Date(now.getTime() - minutesAgo * 60_000).toISOString();
+  const ymd = (days: number) => {
+    // Día de negocio (America/Mexico_City), no UTC: cerca de medianoche UTC difieren.
+    return toBusinessDate(new Date(now.getTime() + days * 86_400_000));
+  };
+  return [
+    makeTask({ id: 'act-1', title: 'Tarea activa 1', is_active: true, active_since: iso(84), requester_id: TEST_REQUESTER_ID, due_date: ymd(3) }),
+    makeTask({ id: 'act-2', title: 'Tarea activa 2', is_active: true, active_since: iso(18), area_id: TEST_AREA_B_ID }),
+    makeTask({ id: 'pen-1', title: 'Tarea pendiente 1', due_date: ymd(-1), requester_id: TEST_REQUESTER_ID, closed_clock_seconds: 7500 }),
+    makeTask({ id: 'pen-2', title: 'Tarea pendiente 2', due_date: ymd(1) }),
+    makeTask({ id: 'pen-3', title: 'Tarea pendiente 3', due_date: ymd(4), area_id: TEST_AREA_B_ID }),
+    makeTask({ id: 'bak-1', title: 'Tarea por iniciar 1', status: 'backlog', started_at: null }),
+    makeTask({ id: 'bak-2', title: 'Tarea por iniciar 2', status: 'backlog', started_at: null }),
+    makeTask({ id: 'bak-3', title: 'Tarea por iniciar 3', status: 'backlog', started_at: null }),
+    makeTask({ id: 'bak-4', title: 'Tarea por iniciar 4', status: 'backlog', started_at: null }),
+    makeTask({ id: 'don-1', title: 'Tarea completada 1', status: 'done', completed_at: iso(600) }),
+  ];
+}
+
+export const fixtureAreas = [
+  { id: TEST_AREA_ID, name: 'Área A', color: '#2E6FF2', track_by_type: true, sort_order: 0 },
+  { id: TEST_AREA_B_ID, name: 'Área B', color: '#12A594', track_by_type: false, sort_order: 1 },
+];
+export const fixtureRequesters = [{ id: TEST_REQUESTER_ID, area_id: TEST_AREA_ID, name: 'Solicitante 1' }];
+
+export interface AppMockOptions {
+  signedIn: boolean;
+  tasks?: BoardTask[];
+  areas?: unknown[];
+  requesters?: unknown[];
+  /** Filas de v_time_allocated (hoy). */
+  today?: { task_id: string; allocated_seconds: number }[];
+}
+
+export function createAppSupabaseMock(opts: AppMockOptions) {
+  const rows: Record<string, unknown[]> = {
+    v_tasks_board: opts.tasks ?? [testTask],
+    areas: opts.areas ?? [{ id: TEST_AREA_ID, name: 'Área A', color: '#2E6FF2', track_by_type: false, sort_order: 0 }],
+    requesters: opts.requesters ?? [],
+    v_time_allocated: opts.today ?? [],
+  };
   const session = opts.signedIn
     ? { user: { id: TEST_USER_ID, email: 'usuario@example.com' }, access_token: 't', refresh_token: 'r' }
     : null;

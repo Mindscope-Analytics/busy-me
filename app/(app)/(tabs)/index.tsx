@@ -1,129 +1,170 @@
-import { router } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Plus } from 'lucide-react-native';
+import { useRef, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { AreaChips } from '@/components/AreaChips';
-import { TaskCard } from '@/components/TaskCard';
+import { Fab } from '@/components/Fab';
+import { ScreenShell } from '@/components/ScreenShell';
 import { TimerBanners } from '@/components/TimerBanners';
-import { Banner, Button, Empty, SectionHeader, colors } from '@/components/ui';
+import { ActiveCard } from '@/components/now/ActiveCard';
+import { BacklogRows, BacklogToggle } from '@/components/now/BacklogSection';
+import { PendingList, PendingTable } from '@/components/now/PendingList';
+import { Banner, Button, Card, Empty, SectionHeader } from '@/components/ui';
 import { useBoard } from '@/hooks/useBoard';
-import { useNow } from '@/hooks/useNow';
-import { groupTasks, needsParallelConfirm } from '@/lib/board';
-import { confirmAsync } from '@/lib/confirm';
+import { useNowBoard, type NowBoard } from '@/hooks/useNowBoard';
 import * as q from '@/lib/queries';
+import { formatBusinessDayLabel, formatHm } from '@/lib/time';
 import type { BoardTask } from '@/lib/types';
+import { useIsDesktop } from '@/theme/responsive';
+import { colors, fonts, type } from '@/theme/tokens';
 
-/** Pantalla "Ahora": Activas → Pendientes → Por iniciar. */
+/** Pantalla "Ahora": Activas → Pendientes → Por iniciar, en celular (< 1024) o escritorio. */
 export default function NowScreen() {
-  const insets = useSafeAreaInsets();
-  const now = useNow();
-  const { tasks, catalogs, loading, error, notice, setNotice, areaFilter, setAreaFilter, act } = useBoard();
-  const [showBacklog, setShowBacklog] = useState(true);
-  const groups = useMemo(() => groupTasks(tasks, now, areaFilter), [tasks, now, areaFilter]);
-  // Las activas de TODAS las áreas: el filtro no debe esconder tareas al contar el paralelo.
-  const activeTotal = useMemo(() => tasks.filter((t) => t.status === 'started' && t.is_active).length, [tasks]);
-  const byId = useMemo(
-    () => ({
-      area: new Map(catalogs.areas.map((a) => [a.id, a])),
-      requester: new Map(catalogs.requesters.map((r) => [r.id, r])),
-      workType: new Map(catalogs.workTypes.map((w) => [w.id, w])),
-    }),
-    [catalogs]
-  );
+  const desktop = useIsDesktop();
+  const board = useNowBoard();
+  return desktop ? <NowDesktop board={board} /> : <NowMobile board={board} />;
+}
 
-  async function activate(task: BoardTask) {
-    if (needsParallelConfirm(activeTotal)) {
-      const ok = await confirmAsync(
-        'Varias tareas a la vez',
-        `Ya tienes ${activeTotal} activas. ¿Activar también "${task.title}"? El tiempo se repartirá entre todas.`,
-        'Activar'
-      );
-      if (!ok) return;
-    }
-    await act(() => q.activateTask(task.id));
-  }
-  const pause = (t: BoardTask) => act(() => q.pauseTask(t.id));
-  const complete = (t: BoardTask) => act(() => q.completeTask(t.id));
-  const start = (t: BoardTask) => act(() => q.startTask(t.id));
+function useLookups(board: NowBoard) {
+  return {
+    areaOf: (t: BoardTask) => board.byId.area.get(t.area_id),
+    requesterOf: (t: BoardTask) => (t.requester_id ? board.byId.requester.get(t.requester_id) : undefined),
+    workTypeOf: (t: BoardTask) => (t.work_type_id ? board.byId.workType.get(t.work_type_id) : undefined),
+  };
+}
 
-  const card = (t: BoardTask, actions: React.ComponentProps<typeof TaskCard>['actions']) => (
-    <TaskCard
-      key={t.id}
-      task={t}
-      now={now}
-      area={byId.area.get(t.area_id)}
-      requester={t.requester_id ? byId.requester.get(t.requester_id) : undefined}
-      workType={t.work_type_id ? byId.workType.get(t.work_type_id) : undefined}
-      actions={actions}
-      onOpen={() => router.push({ pathname: '/task/[id]', params: { id: t.id } })}
-    />
+/** Avisos compartidos: error, aviso no bloqueante, primer uso y cronómetros olvidados. */
+function Notices({ board }: { board: NowBoard }) {
+  const { error, notice, setNotice, loading, catalogs, groups, now, act } = board;
+  return (
+    <>
+      {error ? (
+        <Text style={styles.error} accessibilityRole="alert">
+          {error}
+        </Text>
+      ) : null}
+      {notice ? <Banner tone="warn" text={notice} testID="notice" actions={<Button label="Entendido" variant="ghost" size="sm" onPress={() => setNotice(null)} />} /> : null}
+      {!loading && catalogs.areas.length === 0 ? <FirstUse /> : null}
+      <TimerBanners active={groups.active} now={now} act={act} />
+    </>
   );
+}
+
+function NowMobile({ board }: { board: NowBoard }) {
+  const { now, groups, activeTotal, todayTotal, catalogs, areaFilter, setAreaFilter, loading } = board;
+  const { areaOf, requesterOf, workTypeOf } = useLookups(board);
+  const [showBacklog, setShowBacklog] = useState(false);
+  const [first, ...rest] = groups.active;
 
   return (
-    <View style={[styles.screen, { paddingTop: insets.top }]} testID="home">
+    <ScreenShell testID="home" overlay={<Fab label="Nueva tarea" onPress={board.newTask} testID="new-task" />}>
       <View style={styles.header}>
-        <Text style={styles.h1}>Ahora</Text>
-        <Button label="+ Tarea" variant="primary" onPress={() => router.push('/task/new')} testID="new-task" />
-      </View>
-      <AreaChips areas={catalogs.areas} selected={areaFilter} onSelect={setAreaFilter} />
-      <ScrollView contentContainerStyle={styles.content}>
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        {notice ? (
-          <Banner tone="warn" text={notice} testID="notice" actions={<Button label="Entendido" variant="ghost" onPress={() => setNotice(null)} />} />
-        ) : null}
-        {!loading && catalogs.areas.length === 0 ? <FirstUse /> : null}
-        <TimerBanners active={groups.active} now={now} act={act} />
-
-        <SectionHeader
-          title="Activas"
-          count={groups.active.length}
-          right={groups.active.length > 1 ? <Button label="Pausar todas" onPress={() => void act(() => q.pauseAll())} testID="pause-all" /> : null}
-        />
-        <View testID="section-active">
-        {groups.active.length === 0 ? (
-          <View testID="nothing-active">
-            <Empty text={loading ? 'Cargando…' : 'Nada activo'} />
-          </View>
-        ) : (
-          groups.active.map((t) =>
-            card(t, [
-              { label: 'Pausar', onPress: () => void pause(t), testID: 'pause' },
-              { label: 'Finalizar', variant: 'primary', onPress: () => void complete(t), testID: 'complete' },
-            ])
-          )
-        )}
+        <View>
+          <Text style={type.eyebrow}>{formatBusinessDayLabel(now, 'short')}</Text>
+          <Text style={[type.h1, { marginTop: 2 }]} accessibilityRole="header">
+            Ahora
+          </Text>
         </View>
+        <Text style={styles.todayMobile} testID="today">
+          Hoy <Text style={styles.todayMono}>{formatHm(todayTotal)}</Text>
+          {'\n'}
+          {activeTotal} {activeTotal === 1 ? 'activa' : 'activas'}
+        </Text>
+      </View>
 
+      <AreaChips areas={catalogs.areas} selected={areaFilter} onSelect={setAreaFilter} />
+      <Notices board={board} />
+
+      <View style={styles.section}>
+        <SectionHeader title="Activas" count={groups.active.length} right={groups.active.length > 1 ? <Button label="Pausar todas" variant="ghost" size="sm" onPress={() => void board.pauseAll()} testID="pause-all" /> : null} />
+        <View style={styles.stack} testID="section-active">
+          {!first ? (
+            <View testID="nothing-active">
+              <Empty text={loading ? 'Cargando…' : 'Nada activo'} />
+            </View>
+          ) : (
+            <>
+              <ActiveCard task={first} now={now} area={areaOf(first)} requester={requesterOf(first)} workType={workTypeOf(first)} variant="hero" onPause={() => void board.pause(first)} onComplete={() => void board.complete(first)} onOpen={() => board.open(first)} />
+              {rest.map((t) => (
+                <ActiveCard key={t.id} task={t} now={now} area={areaOf(t)} requester={requesterOf(t)} variant="compact" onPause={() => void board.pause(t)} onComplete={() => void board.complete(t)} onOpen={() => board.open(t)} />
+              ))}
+            </>
+          )}
+        </View>
+      </View>
+
+      <View style={styles.section}>
         <SectionHeader title="Pendientes" count={groups.pending.length} />
         <View testID="section-pending">
-        {groups.pending.length === 0 ? <Empty text="Sin pendientes" /> : null}
-        {groups.pending.map((t) =>
-          card(t, [
-            { label: 'Activar', variant: 'primary', onPress: () => void activate(t), testID: 'activate' },
-            { label: 'Finalizar', onPress: () => void complete(t), testID: 'complete' },
-          ])
-        )}
+          <PendingList tasks={groups.pending} now={now} areaOf={areaOf} requesterOf={requesterOf} onActivate={(t) => void board.activate(t)} onOpen={board.open} />
         </View>
+      </View>
 
-        <SectionHeader
-          title="Por iniciar"
-          count={groups.backlog.length}
-          right={<Button label={showBacklog ? 'Ocultar' : 'Mostrar'} variant="ghost" onPress={() => setShowBacklog((v) => !v)} testID="toggle-backlog" />}
-        />
-        <View testID="section-backlog">
-        {showBacklog
-          ? groups.backlog.map((t) =>
-              card(t, [
-                { label: 'Iniciar', onPress: () => void start(t), testID: 'start' },
-                { label: 'Activar', variant: 'primary', onPress: () => void activate(t), testID: 'activate' },
-              ])
-            )
-          : null}
-        {showBacklog && groups.backlog.length === 0 ? <Empty text="Nada por iniciar" /> : null}
+      <View style={styles.stack}>
+        <BacklogToggle count={groups.backlog.length} expanded={showBacklog} onToggle={() => setShowBacklog((v) => !v)} />
+        <View testID="section-backlog">{showBacklog ? <BacklogRows tasks={groups.backlog} onStart={(t) => void board.start(t)} onOpen={board.open} /> : null}</View>
+      </View>
+    </ScreenShell>
+  );
+}
+
+function NowDesktop({ board }: { board: NowBoard }) {
+  const { now, groups, todayTotal, todayByArea, loading } = board;
+  const { areaOf, requesterOf, workTypeOf } = useLookups(board);
+
+  return (
+    <ScreenShell testID="home">
+      <View style={styles.headerDesktop}>
+        <View>
+          <Text style={type.eyebrow}>{formatBusinessDayLabel(now, 'long')}</Text>
+          <Text style={[type.h1Desktop, { marginTop: 4 }]} accessibilityRole="header">
+            Ahora
+          </Text>
         </View>
-        <View style={{ height: 40 }} />
-      </ScrollView>
-    </View>
+        <View style={styles.headerRight}>
+          <Text style={styles.todayDesktop} testID="today">
+            Hoy: <Text style={styles.todayMono}>{formatHm(todayTotal)}</Text>
+            {todayByArea.map(({ area, seconds }) => (
+              <Text key={area.id}>
+                {' '}· {area.name} <Text style={styles.todayMono}>{formatHm(seconds)}</Text>
+              </Text>
+            ))}
+          </Text>
+          <Button label="Nueva tarea" variant="primary" size="md" onPress={board.newTask} icon={<Plus size={16} color={colors.white} strokeWidth={2.2} />} style={styles.newTask} testID="new-task" />
+        </View>
+      </View>
+
+      <Notices board={board} />
+
+      <View style={styles.sectionDesktop}>
+        <SectionHeader title="Activas" count={groups.active.length} right={groups.active.length > 1 ? <Button label="Pausar todas" variant="ghost" size="sm" onPress={() => void board.pauseAll()} testID="pause-all" /> : null} />
+        <View style={styles.grid} testID="section-active">
+          {groups.active.length === 0 ? (
+            <View testID="nothing-active">
+              <Empty text={loading ? 'Cargando…' : 'Nada activo'} />
+            </View>
+          ) : (
+            groups.active.map((t, i) => (
+              <ActiveCard key={t.id} task={t} now={now} area={areaOf(t)} requester={requesterOf(t)} workType={workTypeOf(t)} variant="grid" dark={i === 0} onPause={() => void board.pause(t)} onComplete={() => void board.complete(t)} onOpen={() => board.open(t)} />
+            ))
+          )}
+        </View>
+      </View>
+
+      <View style={styles.columns}>
+        <View style={[styles.sectionDesktop, styles.colPending]}>
+          <SectionHeader title="Pendientes" count={groups.pending.length} />
+          <View testID="section-pending">
+            <PendingTable tasks={groups.pending} now={now} areaOf={areaOf} requesterOf={requesterOf} onActivate={(t) => void board.activate(t)} onOpen={board.open} />
+          </View>
+        </View>
+        <View style={[styles.sectionDesktop, styles.colBacklog]}>
+          <SectionHeader title="Por iniciar" count={groups.backlog.length} />
+          <View testID="section-backlog">
+            <BacklogRows tasks={groups.backlog} onStart={(t) => void board.start(t)} onOpen={board.open} />
+          </View>
+        </View>
+      </View>
+    </ScreenShell>
   );
 }
 
@@ -141,21 +182,30 @@ function FirstUse() {
     setBusy(false);
   }
   return (
-    <View style={styles.firstUse} testID="first-use">
-      <Text style={styles.firstUseTitle}>Empecemos</Text>
-      <Text style={styles.muted}>Cada tarea pertenece a un área. Puedes crear tres por defecto y renombrarlas después en Ajustes.</Text>
-      <Button label={busy ? 'Creando…' : 'Crear Trabajo, Personal y Estudios'} variant="primary" disabled={busy} onPress={() => void create()} testID="create-default-areas" />
-    </View>
+    <Card padding={16} style={styles.firstUse} testID="first-use">
+      <Text style={type.h2}>Empecemos</Text>
+      <Text style={type.body}>Cada tarea pertenece a un área. Puedes crear tres por defecto y renombrarlas después en Ajustes.</Text>
+      <Button label={busy ? 'Creando…' : 'Crear Trabajo, Personal y Estudios'} variant="primary" disabled={busy} onPress={() => void create()} style={styles.firstUseButton} testID="create-default-areas" />
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background, paddingHorizontal: 16 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 12 },
-  h1: { fontSize: 28, fontWeight: '800', color: colors.text },
-  content: { paddingBottom: 24 },
-  error: { color: colors.overdue, marginVertical: 8 },
-  muted: { color: colors.textSecondary },
-  firstUse: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.border, padding: 16, gap: 10, marginTop: 12 },
-  firstUseTitle: { fontSize: 18, fontWeight: '700' },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
+  headerDesktop: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, justifyContent: 'space-between', alignItems: 'flex-end' },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 20 },
+  newTask: { height: 42, borderRadius: 12 },
+  todayMobile: { fontFamily: fonts.text, fontSize: 12, lineHeight: 17, color: colors.textSecondary, textAlign: 'right' },
+  todayDesktop: { fontFamily: fonts.text, fontSize: 13, color: colors.textSecondary },
+  todayMono: { fontFamily: fonts.mono, color: colors.text },
+  section: { gap: 8 },
+  sectionDesktop: { gap: 12 },
+  stack: { gap: 8 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  columns: { flexDirection: 'row', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' },
+  colPending: { flexGrow: 2, flexBasis: 480, minWidth: 0 },
+  colBacklog: { flexGrow: 1, flexBasis: 260, minWidth: 0 },
+  firstUse: { gap: 10 },
+  firstUseButton: { alignSelf: 'flex-start' },
+  error: { fontFamily: fonts.text, fontSize: 14, color: colors.overdue },
 });

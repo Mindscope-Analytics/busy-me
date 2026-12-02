@@ -1,15 +1,25 @@
 import { router } from 'expo-router';
-import { useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { Button, AreaChip, colors } from '@/components/ui';
+import { Calendar, Plus } from 'lucide-react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AreaChip, Button, Card, FieldLabel, IconButton, Input, SegmentedControl, Select, SettingRow, SheetFrame, Switch } from '@/components/ui';
 import { useBoard } from '@/hooks/useBoard';
 import * as q from '@/lib/queries';
-import { addDays, toBusinessDate } from '@/lib/time';
+import { addDays, formatWeekdayDate, isValidYmd, nextFriday, toBusinessDate } from '@/lib/time';
 import type { Priority } from '@/lib/types';
+import { AREA_PALETTE, colors, fonts, radius } from '@/theme/tokens';
 
-const AREA_COLORS = ['#2563eb', '#16a34a', '#9333ea', '#ea580c', '#0891b2', '#db2777', '#ca8a04', '#475569'];
+const PRIORITIES = [
+  { value: 1 as Priority, label: 'Alta', color: colors.overdue },
+  { value: 2 as Priority, label: 'Media' },
+  { value: 3 as Priority, label: 'Baja' },
+];
 
-/** Alta de tarea. Solicitante, tipo y área se pueden crear en línea. */
+/**
+ * Alta de tarea en una hoja (inferior en celular, diálogo en escritorio). Nace en "Por iniciar";
+ * con el interruptor encendido pasa a Pendientes sin arrancar el cronómetro (P-010).
+ * Solicitante y tipo se eligen en un Select que permite crear en línea; el área también.
+ */
 export default function NewTaskScreen() {
   const { catalogs, refresh, setNotice } = useBoard();
   const today = toBusinessDate(new Date());
@@ -18,17 +28,18 @@ export default function NewTaskScreen() {
   const [areaId, setAreaId] = useState<string | null>(catalogs.areas[0]?.id ?? null);
   const [requesterId, setRequesterId] = useState<string | null>(null);
   const [workTypeId, setWorkTypeId] = useState<string | null>(null);
-  const [due, setDue] = useState<string>('');
+  const [due, setDue] = useState('');
+  const [dueOpen, setDueOpen] = useState(false);
   const [priority, setPriority] = useState<Priority>(2);
   const [startNow, setStartNow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-
-  // Altas en línea
   const [newArea, setNewArea] = useState<{ name: string; color: string; track: boolean } | null>(null);
-  const [newRequester, setNewRequester] = useState<string | null>(null);
-  const [newType, setNewType] = useState<string | null>(null);
 
+  // Si la hoja se abre antes de que lleguen los catálogos, toma la primera área al llegar.
+  useEffect(() => {
+    if (areaId === null && catalogs.areas[0]) setAreaId(catalogs.areas[0].id);
+  }, [areaId, catalogs.areas]);
   const area = useMemo(() => catalogs.areas.find((a) => a.id === areaId), [catalogs.areas, areaId]);
   const requesters = useMemo(() => catalogs.requesters.filter((r) => r.area_id === areaId), [catalogs.requesters, areaId]);
   const workTypes = useMemo(() => catalogs.workTypes.filter((w) => w.area_id === areaId), [catalogs.workTypes, areaId]);
@@ -67,25 +78,12 @@ export default function NewTaskScreen() {
       setNewArea(null);
     }
   }
-  async function saveRequester() {
-    if (!areaId || newRequester === null) return;
-    const created = await run(() => q.createRequester(areaId, newRequester));
-    if (created) {
-      setRequesterId(created.id);
-      setNewRequester(null);
-    }
-  }
-  async function saveType() {
-    if (!areaId || newType === null) return;
-    const created = await run(() => q.createWorkType(areaId, newType));
-    if (created) {
-      setWorkTypeId(created.id);
-      setNewType(null);
-    }
-  }
+  const createRequester = async (name: string) => (areaId ? (await run(() => q.createRequester(areaId, name)))?.id ?? null : null);
+  const createWorkType = async (name: string) => (areaId ? (await run(() => q.createWorkType(areaId, name)))?.id ?? null : null);
 
   async function save() {
     if (!areaId) return setError('Elige o crea un área.');
+    if (due !== '' && !isValidYmd(due)) return setError('Fecha inválida (AAAA-MM-DD).');
     const created = await run(() =>
       q.createTask(
         {
@@ -94,7 +92,7 @@ export default function NewTaskScreen() {
           requester_id: requesterId,
           work_type_id: area?.track_by_type ? workTypeId : null,
           project_id: null,
-          due_date: due.trim() === '' ? null : due.trim(),
+          due_date: due === '' ? null : due,
           priority,
           notes: null,
         },
@@ -107,129 +105,113 @@ export default function NewTaskScreen() {
     }
   }
 
-  return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="new-task-form">
-        <Text style={styles.label}>Título</Text>
-        <TextInput
-          testID="title"
-          style={styles.input}
-          placeholder="¿Qué hay que hacer?"
-          value={title}
-          onChangeText={setTitle}
-          autoFocus
-          maxLength={200}
-          onSubmitEditing={() => void save()}
-        />
+  const quick = [
+    { label: 'Hoy', value: today },
+    { label: 'Mañana', value: addDays(today, 1) },
+    { label: 'Viernes', value: nextFriday(today) },
+  ];
+  const dueIsQuick = quick.some((d) => d.value === due);
+  const toggleDue = (v: string) => setDue((cur) => (cur === v ? '' : v));
 
-        <Text style={styles.label}>Área</Text>
-        <View style={styles.wrap}>
-          {catalogs.areas.map((a) => (
-            <AreaChip key={a.id} name={a.name} color={a.color} selected={a.id === areaId} onPress={() => pickArea(a.id)} testID={`area-${a.name}`} />
-          ))}
-          <AreaChip name="+ Nueva área" onPress={() => setNewArea({ name: '', color: AREA_COLORS[catalogs.areas.length % AREA_COLORS.length], track: false })} />
+  return (
+    <View style={styles.backdrop}>
+      <SheetFrame
+        title="Nueva tarea"
+        onClose={() => router.back()}
+        testID="new-task-form"
+        footer={
+          <View style={styles.footer}>
+            {error ? (
+              <Text style={styles.error} accessibilityRole="alert">
+                {error}
+              </Text>
+            ) : null}
+            <Button label={busy ? 'Guardando…' : startNow ? 'Guardar e iniciar' : 'Guardar en Por iniciar'} variant="primary" size="lg" onPress={() => void save()} disabled={busy} testID="save-task" />
+          </View>
+        }
+      >
+        <View style={styles.field}>
+          <FieldLabel>Título</FieldLabel>
+          <Input testID="title" placeholder="¿Qué hay que hacer?" value={title} onChangeText={setTitle} autoFocus maxLength={200} onSubmitEditing={() => void save()} accessibilityLabel="Título" />
         </View>
-        {newArea ? (
-          <View style={styles.inline}>
-            <TextInput style={styles.input} placeholder="Nombre del área" value={newArea.name} onChangeText={(v) => setNewArea({ ...newArea, name: v })} maxLength={60} />
-            <View style={styles.wrap}>
-              {AREA_COLORS.map((c) => (
-                <AreaChip key={c} name=" " color={c} selected={newArea.color === c} onPress={() => setNewArea({ ...newArea, color: c })} />
-              ))}
-            </View>
-            <View style={styles.switchRow}>
-              <Text style={styles.text}>Clasificar por tipo de trabajo</Text>
-              <Switch value={newArea.track} onValueChange={(v) => setNewArea({ ...newArea, track: v })} />
-            </View>
-            <View style={styles.wrap}>
-              <Button label="Guardar área" variant="primary" onPress={() => void saveArea()} disabled={busy} />
-              <Button label="Cancelar" variant="ghost" onPress={() => setNewArea(null)} />
-            </View>
+
+        <View style={styles.field}>
+          <FieldLabel>Área</FieldLabel>
+          <View style={styles.wrap}>
+            {catalogs.areas.map((a) => (
+              <AreaChip key={a.id} name={a.name} color={a.color} shape="rounded" selected={a.id === areaId} onPress={() => pickArea(a.id)} testID={`area-${a.name}`} />
+            ))}
+            <IconButton icon={Plus} label="Nueva área" variant="dashed" size={36} onPress={() => setNewArea({ name: '', color: AREA_PALETTE[catalogs.areas.length % AREA_PALETTE.length], track: false })} testID="new-area" />
+          </View>
+          {newArea ? (
+            <Card padding={12} style={styles.inline} testID="new-area-form">
+              <Input placeholder="Nombre del área" value={newArea.name} onChangeText={(v) => setNewArea({ ...newArea, name: v })} maxLength={60} accessibilityLabel="Nombre del área" testID="new-area-name" />
+              <View style={styles.wrap} accessibilityRole="radiogroup" accessibilityLabel="Color del área">
+                {AREA_PALETTE.map((c, i) => (
+                  <Pressable key={c} onPress={() => setNewArea({ ...newArea, color: c })} accessibilityRole="radio" accessibilityLabel={`Color ${i + 1}`} accessibilityState={{ checked: newArea.color === c }} hitSlop={6} style={[styles.swatch, newArea.color === c && styles.swatchSelected]}>
+                    <View style={[styles.swatchDot, { backgroundColor: c }]} />
+                  </Pressable>
+                ))}
+              </View>
+              <SettingRow title="Clasificar por tipo de trabajo" nativeID="new-area-track" control={<Switch value={newArea.track} onValueChange={(v) => setNewArea({ ...newArea, track: v })} label="Clasificar por tipo de trabajo" />} />
+              <View style={styles.actions}>
+                <Button label="Cancelar" variant="ghost" onPress={() => setNewArea(null)} />
+                <Button label="Guardar área" variant="primary" onPress={() => void saveArea()} disabled={busy} testID="save-area" />
+              </View>
+            </Card>
+          ) : null}
+        </View>
+
+        {areaId ? (
+          <View style={styles.twoCols}>
+            <Select label="Solicitante" value={requesterId} options={requesters} onChange={setRequesterId} noneLabel="Nadie" onCreate={createRequester} createPlaceholder="Nombre del solicitante" testID="requester" />
+            {area?.track_by_type ? <Select label="Tipo de trabajo" value={workTypeId} options={workTypes} onChange={setWorkTypeId} noneLabel="Sin tipo" onCreate={createWorkType} createPlaceholder="Nombre del tipo" testID="work-type" /> : null}
           </View>
         ) : null}
 
-        {areaId ? (
-          <>
-            <Text style={styles.label}>Solicitante</Text>
-            <View style={styles.wrap}>
-              <AreaChip name="Nadie" selected={requesterId === null} onPress={() => setRequesterId(null)} />
-              {requesters.map((r) => (
-                <AreaChip key={r.id} name={r.name} selected={r.id === requesterId} onPress={() => setRequesterId(r.id)} />
-              ))}
-              <AreaChip name="+ Nuevo" onPress={() => setNewRequester('')} testID="new-requester" />
-            </View>
-            {newRequester !== null ? (
-              <View style={styles.inline}>
-                <TextInput style={styles.input} placeholder="Nombre del solicitante" value={newRequester} onChangeText={setNewRequester} maxLength={80} onSubmitEditing={() => void saveRequester()} testID="requester-name" />
-                <View style={styles.wrap}>
-                  <Button label="Guardar solicitante" variant="primary" onPress={() => void saveRequester()} disabled={busy} testID="save-requester" />
-                  <Button label="Cancelar" variant="ghost" onPress={() => setNewRequester(null)} />
-                </View>
-              </View>
-            ) : null}
-          </>
-        ) : null}
-
-        {area?.track_by_type ? (
-          <>
-            <Text style={styles.label}>Tipo de trabajo</Text>
-            <View style={styles.wrap}>
-              <AreaChip name="Sin tipo" selected={workTypeId === null} onPress={() => setWorkTypeId(null)} />
-              {workTypes.map((w) => (
-                <AreaChip key={w.id} name={w.name} selected={w.id === workTypeId} onPress={() => setWorkTypeId(w.id)} />
-              ))}
-              <AreaChip name="+ Nuevo" onPress={() => setNewType('')} testID="new-work-type" />
-            </View>
-            {newType !== null ? (
-              <View style={styles.inline}>
-                <TextInput style={styles.input} placeholder="Nombre del tipo" value={newType} onChangeText={setNewType} maxLength={80} onSubmitEditing={() => void saveType()} testID="work-type-name" />
-                <View style={styles.wrap}>
-                  <Button label="Guardar tipo" variant="primary" onPress={() => void saveType()} disabled={busy} testID="save-work-type" />
-                  <Button label="Cancelar" variant="ghost" onPress={() => setNewType(null)} />
-                </View>
-              </View>
-            ) : null}
-          </>
-        ) : null}
-
-        <Text style={styles.label}>Vence</Text>
-        <View style={styles.wrap}>
-          <AreaChip name="Sin fecha" selected={due === ''} onPress={() => setDue('')} />
-          <AreaChip name="Hoy" selected={due === today} onPress={() => setDue(today)} />
-          <AreaChip name="Mañana" selected={due === addDays(today, 1)} onPress={() => setDue(addDays(today, 1))} />
-          <AreaChip name="+3 d" selected={due === addDays(today, 3)} onPress={() => setDue(addDays(today, 3))} />
-          <AreaChip name="+1 sem" selected={due === addDays(today, 7)} onPress={() => setDue(addDays(today, 7))} />
-        </View>
-        <TextInput testID="due" style={styles.input} placeholder="AAAA-MM-DD" value={due} onChangeText={setDue} autoCapitalize="none" maxLength={10} />
-
-        <Text style={styles.label}>Prioridad</Text>
-        <View style={styles.wrap}>
-          {([1, 2, 3] as Priority[]).map((p) => (
-            <AreaChip key={p} name={p === 1 ? 'Alta' : p === 2 ? 'Media' : 'Baja'} selected={priority === p} onPress={() => setPriority(p)} />
-          ))}
+        <View style={styles.field}>
+          <FieldLabel>Vence</FieldLabel>
+          <View style={styles.wrap}>
+            {quick.map((d) => (
+              <Pressable key={d.label} onPress={() => toggleDue(d.value)} accessibilityRole="button" accessibilityLabel={d.label} accessibilityState={{ selected: due === d.value }} style={[styles.dateChip, due === d.value && styles.dateChipSelected]} testID={`due-${d.label}`}>
+                <Text style={[styles.dateChipText, due === d.value && styles.dateChipTextSelected]}>{d.label}</Text>
+              </Pressable>
+            ))}
+            <Pressable onPress={() => setDueOpen((v) => !v)} accessibilityRole="button" accessibilityLabel="Elegir fecha" accessibilityState={{ expanded: dueOpen, selected: due !== '' && !dueIsQuick }} style={[styles.dateChip, styles.dateChipTint]} testID="due-pick">
+              <Calendar size={14} color={colors.ceruleanHover} strokeWidth={2} />
+              <Text style={[styles.dateChipText, styles.dateChipTintText]}>{due !== '' && !dueIsQuick ? formatWeekdayDate(due) || due : 'Fecha'}</Text>
+            </Pressable>
+          </View>
+          {dueOpen ? <Input testID="due" placeholder="AAAA-MM-DD" value={due} onChangeText={setDue} autoCapitalize="none" maxLength={10} accessibilityLabel="Fecha de vencimiento" /> : null}
         </View>
 
-        <View style={styles.switchRow}>
-          <Text style={styles.text}>Iniciar al guardar (pasa a Pendientes)</Text>
-          <Switch value={startNow} onValueChange={setStartNow} testID="start-now" />
+        <View style={styles.field}>
+          <FieldLabel>Prioridad</FieldLabel>
+          <SegmentedControl options={PRIORITIES} value={priority} onChange={setPriority} label="Prioridad" testID="priority" />
         </View>
 
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        <Button label={busy ? 'Guardando…' : 'Guardar tarea'} variant="primary" onPress={() => void save()} disabled={busy} testID="save-task" />
-        <Button label="Cancelar" variant="ghost" onPress={() => router.back()} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+        <SettingRow title="Iniciar al guardar" description="Pasa a Pendientes. No arranca el cronómetro." nativeID="start-now-label" control={<Switch value={startNow} onValueChange={setStartNow} label="Iniciar al guardar" testID="start-now" />} />
+      </SheetFrame>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  content: { padding: 16, gap: 8, maxWidth: 560, width: '100%', alignSelf: 'center' },
-  label: { fontSize: 13, fontWeight: '700', color: colors.textSecondary, marginTop: 12, textTransform: 'uppercase' },
-  input: { borderWidth: 1, borderColor: colors.border, borderRadius: 10, padding: 12, fontSize: 16, backgroundColor: colors.surface, minHeight: 44 },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  inline: { gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
-  switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, minHeight: 44 },
-  text: { fontSize: 15, color: colors.text, flex: 1 },
-  error: { color: colors.overdue },
+  backdrop: { flex: 1, backgroundColor: 'rgba(15,27,45,0.55)' },
+  field: { gap: 6 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+  twoCols: { flexDirection: 'row', gap: 10 },
+  inline: { gap: 10, marginTop: 4 },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
+  swatch: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'transparent' },
+  swatchSelected: { borderColor: colors.navy },
+  swatchDot: { width: 20, height: 20, borderRadius: 10 },
+  dateChip: { height: 34, paddingHorizontal: 10, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  dateChipSelected: { backgroundColor: colors.navy, borderColor: colors.navy },
+  dateChipTint: { backgroundColor: colors.ceruleanTint, borderColor: colors.ceruleanTint },
+  dateChipText: { fontFamily: fonts.text, fontSize: 13, color: colors.text },
+  dateChipTextSelected: { color: colors.onNavy, fontFamily: fonts.textMedium },
+  dateChipTintText: { color: colors.ceruleanHover, fontFamily: fonts.textSemiBold },
+  footer: { gap: 8 },
+  error: { fontFamily: fonts.text, fontSize: 13, color: colors.overdue },
 });

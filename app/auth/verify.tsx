@@ -1,8 +1,10 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Button, Card, FieldLabel, Input } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { authErrorMessage, normalizeOtp } from '@/lib/validators';
+import { colors, fonts, type } from '@/theme/tokens';
 
 const RESEND_COOLDOWN_S = 60;
 
@@ -47,41 +49,31 @@ export default function Verify() {
 
   return (
     <View style={styles.center}>
-      <View style={styles.card} testID="verify">
-        <Text style={styles.title}>Revisa tu correo</Text>
-        <Text style={styles.muted}>Escribe el código que enviamos a {email}.</Text>
-        <TextInput
-          testID="otp"
-          style={styles.input}
-          placeholder="123456"
-          keyboardType="number-pad"
-          autoComplete="one-time-code"
-          maxLength={6}
-          value={code}
-          onChangeText={setCode}
-          onSubmitEditing={onVerify}
-        />
-        {error ? <Text style={styles.error}>{error}</Text> : null}
-        <Pressable onPress={onVerify} disabled={busy} style={[styles.button, busy && styles.disabled]} accessibilityRole="button">
-          <Text style={styles.buttonText}>{busy ? 'Verificando…' : 'Entrar'}</Text>
-        </Pressable>
-        <Pressable onPress={onResend} disabled={cooldown > 0} accessibilityRole="button">
-          <Text style={styles.link}>{cooldown > 0 ? `Reenviar código en ${cooldown}s` : 'Reenviar código'}</Text>
-        </Pressable>
-      </View>
+      <Card padding={24} style={styles.card} testID="verify">
+        <Text style={type.h2} accessibilityRole="header">
+          Revisa tu correo
+        </Text>
+        <Text style={type.body}>Escribe el código que enviamos a {email}.</Text>
+        <View style={styles.field}>
+          <FieldLabel>Código</FieldLabel>
+          <Input testID="otp" style={styles.otp} placeholder="123456" keyboardType="number-pad" autoComplete="one-time-code" maxLength={6} value={code} onChangeText={setCode} onSubmitEditing={onVerify} accessibilityLabel="Código de 6 dígitos" />
+        </View>
+        {error ? (
+          <Text style={styles.error} accessibilityRole="alert">
+            {error}
+          </Text>
+        ) : null}
+        <Button label={busy ? 'Verificando…' : 'Entrar'} variant="primary" size="lg" onPress={() => void onVerify()} disabled={busy} />
+        <Button label={cooldown > 0 ? `Reenviar código en ${cooldown}s` : 'Reenviar código'} variant="ghost" onPress={() => void onResend()} disabled={cooldown > 0} />
+      </Card>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  card: { width: '100%', maxWidth: 400, gap: 12 },
-  title: { fontSize: 26, fontWeight: '700' },
-  muted: { color: '#71717a' },
-  input: { borderWidth: 1, borderColor: '#d4d4d8', borderRadius: 10, padding: 12, fontSize: 22, letterSpacing: 6, textAlign: 'center' },
-  error: { color: '#b91c1c' },
-  button: { paddingVertical: 14, borderRadius: 10, backgroundColor: '#18181b', alignItems: 'center' },
-  disabled: { opacity: 0.6 },
-  buttonText: { color: '#fff', fontWeight: '600' },
-  link: { color: '#2563eb', textAlign: 'center', paddingVertical: 8 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, backgroundColor: colors.background },
+  card: { width: '100%', maxWidth: 400, gap: 14 },
+  field: { gap: 6 },
+  otp: { fontFamily: fonts.mono, fontSize: 22, letterSpacing: 6, textAlign: 'center', height: 52 },
+  error: { fontFamily: fonts.text, fontSize: 13, color: colors.overdue },
 });

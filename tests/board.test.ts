@@ -113,3 +113,32 @@ describe('cronómetro y avisos', () => {
     expect(needsParallelConfirm(3)).toBe(true);
   });
 });
+
+describe('todaySeconds (P-011, "Hoy")', () => {
+  const { todaySeconds, openCountByArea } = jest.requireActual<typeof import('../lib/board')>('../lib/board');
+  const fetchedAt = new Date('2026-01-16T05:00:00Z');
+  const rows = [
+    { task_id: 'a', allocated_seconds: 3600 },
+    { task_id: 'b', allocated_seconds: 600 },
+  ];
+  const tasks = [task({ id: 'a', area_id: 'area-a', is_active: true, active_since: '2026-01-16T04:00:00Z' }), task({ id: 'b', area_id: 'area-b' }), task({ id: 'c', area_id: 'area-b', is_active: true, active_since: '2026-01-16T04:30:00Z' })];
+
+  it('suma lo repartido y crece 1 s/s mientras haya activas, sin importar cuántas', () => {
+    expect(todaySeconds(rows, tasks, fetchedAt, fetchedAt)).toBe(4200);
+    expect(todaySeconds(rows, tasks, new Date(fetchedAt.getTime() + 90_000), fetchedAt)).toBe(4290);
+  });
+  it('sin activas no crece', () => {
+    const idle = tasks.map((t) => ({ ...t, is_active: false }));
+    expect(todaySeconds(rows, idle, new Date(fetchedAt.getTime() + 90_000), fetchedAt)).toBe(4200);
+  });
+  it('por área: su parte repartida más la fracción de activas que le pertenecen', () => {
+    const later = new Date(fetchedAt.getTime() + 100_000);
+    expect(todaySeconds(rows, tasks, later, fetchedAt, 'area-a')).toBe(3600 + 50); // 1 de 2 activas
+    expect(todaySeconds(rows, tasks, later, fetchedAt, 'area-b')).toBe(600 + 50);
+  });
+  it('openCountByArea cuenta backlog y started, no done', () => {
+    const m = openCountByArea([...tasks, task({ id: 'd', area_id: 'area-a', status: 'done' }), task({ id: 'e', area_id: 'area-a', status: 'backlog' })]);
+    expect(m.get('area-a')).toBe(2);
+    expect(m.get('area-b')).toBe(2);
+  });
+});

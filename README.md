@@ -46,6 +46,10 @@ E2E_SUPABASE=1 E2E_MAILPIT_URL=$MAILPIT_URL pnpm e2e:web
 # Si Chromium no arranca por libnspr4/libnss3: sudo pnpm exec playwright install-deps chromium
 ```
 
+Las capturas del diseño v1 (`e2e/screens.spec.ts`, datos ficticios, 390x844 y 1440x900) se
+escriben en `e2e-screenshots/` (ignorado por git) y el job `e2e` las publica como artifact
+`screens-v1`. El sistema de diseño vive en `theme/tokens.ts` y `components/ui/` (ADR-0008).
+
 ## Pantallas (Fase 1a)
 
 - **Ahora**: Activas (cronómetro en vivo, Pausar/Finalizar/Pausar todas), Pendientes (vencidas →

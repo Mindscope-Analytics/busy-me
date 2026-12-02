@@ -1,0 +1,126 @@
+import { expect, test, type Page } from '@playwright/test';
+import { addDays, toBusinessDate } from '../lib/time';
+import { createDefaultAreas, login, restClient, sessionToken } from './helpers';
+
+/**
+ * Capturas del diseño v1 (P-011) con datos FICTICIOS: 2 activas, 3 pendientes, 4 por iniciar y
+ * 1 completada. Se guardan en e2e-screenshots/ y el job e2e de CI las sube como artifact
+ * `screens-v1`. Requiere Supabase local (E2E_SUPABASE=1), como e2e/board.spec.ts.
+ */
+const OUT = 'e2e-screenshots';
+const MOBILE = { width: 390, height: 844 };
+const DESKTOP = { width: 1440, height: 900 };
+
+test.describe('capturas del diseño v1', () => {
+  test.skip(!process.env.E2E_SUPABASE, 'requiere Supabase local (E2E_SUPABASE=1)');
+  test.setTimeout(120_000);
+
+  test('ahora, nueva tarea, completadas y ajustes en celular y escritorio', async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+    await login(page);
+    await createDefaultAreas(page);
+    await seed(page);
+
+    // Escritorio: Ahora y Nueva tarea
+    await page.goto('/');
+    await expectBoard(page);
+    await shot(page, 'ahora-escritorio');
+    await page.getByTestId('new-task').click();
+    await expect(page.getByTestId('new-task-form')).toBeVisible();
+    await page.getByTestId('title').fill('Tarea de ejemplo');
+    await page.getByTestId('area-Trabajo').click();
+    await shot(page, 'nueva-tarea-escritorio');
+    await page.getByTestId('new-task-form-close').click();
+
+    // Celular: Ahora, Nueva tarea, Completadas y Ajustes
+    await page.setViewportSize(MOBILE);
+    await page.goto('/');
+    await expectBoard(page);
+    await shot(page, 'ahora-movil');
+    await page.getByTestId('new-task').click();
+    await expect(page.getByTestId('new-task-form')).toBeVisible();
+    await page.getByTestId('title').fill('Tarea de ejemplo');
+    await page.getByTestId('area-Trabajo').click();
+    await shot(page, 'nueva-tarea-movil');
+    await page.getByTestId('new-task-form-close').click();
+
+    await page.getByRole('tab', { name: 'Completadas' }).click();
+    await expect(page.getByTestId('done-screen').getByTestId(/^task-/)).toHaveCount(1);
+    await shot(page, 'completadas-movil');
+
+    await page.getByRole('tab', { name: 'Ajustes' }).click();
+    await expect(page.getByTestId('area-editor')).toBeVisible();
+    await shot(page, 'ajustes-movil');
+  });
+});
+
+async function expectBoard(page: Page) {
+  await expect(page.getByTestId('home')).toBeVisible();
+  await expect(page.getByTestId('section-active').getByTestId(/^task-/)).toHaveCount(2);
+  await expect(page.getByTestId('section-pending').getByTestId(/^task-/)).toHaveCount(3);
+  await expect(page.getByTestId('section-active').getByTestId('clock').first()).toHaveText(/^\d+:\d\d:\d\d$/);
+}
+
+async function shot(page: Page, name: string) {
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(300); // que el cronómetro pinte un tick con las fuentes ya cargadas
+  await page.screenshot({ path: `${OUT}/${name}.png`, fullPage: false });
+}
+
+/** Siembra el tablero ficticio por PostgREST con la sesión del usuario e2e (RLS aplica). */
+async function seed(page: Page) {
+  const api = restClient(await sessionToken(page));
+  const areas = await api.select<{ id: string; name: string }>('areas', 'select=id,name');
+  const area = (name: string) => {
+    const a = areas.find((x) => x.name === name);
+    if (!a) throw new Error(`Falta el área ${name}`);
+    return a.id;
+  };
+  const work = area('Trabajo');
+  const personal = area('Personal');
+  const study = area('Estudios');
+
+  const [r1, r2] = await api.insert<{ id: string }>('requesters', [
+    { area_id: work, name: 'Solicitante 1' },
+    { area_id: work, name: 'Solicitante 2' },
+  ]);
+  const [wt] = await api.insert<{ id: string }>('work_types', [{ area_id: work, name: 'Tipo A' }]);
+
+  const now = Date.now();
+  // Fechas en America/Mexico_City (regla del dominio): en UTC la fecha cambia desde las 18:00 CDMX.
+  const today = toBusinessDate(new Date(now));
+  const ymd = (days: number) => addDays(today, days);
+  // PostgREST exige que todas las filas de un insert masivo tengan las mismas claves.
+  const full = (t: Record<string, unknown>) => ({
+    requester_id: null,
+    work_type_id: null,
+    due_date: null,
+    ...t,
+  });
+  const tasks = await api.insert<{ id: string; title: string }>('tasks', [
+    full({ title: 'Análisis de ejemplo para el área de trabajo', area_id: work, requester_id: r1.id, work_type_id: wt.id, due_date: ymd(3), priority: 1 }),
+    full({ title: 'Tarea de estudio 2', area_id: study, due_date: ymd(1), priority: 2 }),
+    full({ title: 'Soporte a un cliente de ejemplo', area_id: work, requester_id: r2.id, due_date: ymd(-1), priority: 1 }),
+    full({ title: 'Reporte semanal de ejemplo', area_id: work, requester_id: r1.id, due_date: ymd(1), priority: 2 }),
+    full({ title: 'Proyecto personal: rediseño', area_id: personal, due_date: ymd(4), priority: 3 }),
+    full({ title: 'Propuesta de ejemplo', area_id: work, priority: 2 }),
+    full({ title: 'Revisar capítulo de ejemplo', area_id: study, priority: 2 }),
+    full({ title: 'Cotización de ejemplo', area_id: work, priority: 2 }),
+    full({ title: 'Actualizar licencias de ejemplo', area_id: work, priority: 3 }),
+    full({ title: 'Tarea completada de ejemplo', area_id: personal, priority: 2 }),
+  ]);
+  const id = (i: number) => tasks[i].id;
+
+  // 2 activas + 3 pendientes (started) ; 4 quedan en Por iniciar ; 1 completada
+  for (const i of [0, 1, 2, 3, 4, 9]) await api.rpc('start_task', { p_task_id: id(i) });
+  // Tiempo de hoy: tramos cerrados (la vista los reparte) antes de abrir los cronómetros.
+  const iso = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString();
+  await api.insert('time_entries', [
+    { task_id: id(0), started_at: iso(170), ended_at: iso(86), note: null },
+    { task_id: id(2), started_at: iso(300), ended_at: iso(175), note: null },
+    { task_id: id(3), started_at: iso(360), ended_at: iso(320), note: null },
+  ]);
+  await api.rpc('activate_task', { p_task_id: id(0) });
+  await api.rpc('activate_task', { p_task_id: id(1) });
+  await api.rpc('complete_task', { p_task_id: id(9) });
+}

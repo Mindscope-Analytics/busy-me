@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { createDefaultAreas, login } from './helpers';
 
 /**
  * Flujo del tablero contra Supabase LOCAL (supabase start) y un export web construido con
@@ -8,10 +9,6 @@ import { expect, test, type Page } from '@playwright/test';
  *
  *   E2E_SUPABASE=1 pnpm export:web && E2E_SUPABASE=1 pnpm e2e:web
  */
-const MAILPIT = process.env.E2E_MAILPIT_URL ?? 'http://127.0.0.1:54324';
-// Un correo por login: auth.email.max_frequency (1 min) rechazaría un segundo OTP al mismo buzón.
-const uniqueEmail = () => `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
-
 test.describe('tablero', () => {
   test.skip(!process.env.E2E_SUPABASE, 'requiere Supabase local (E2E_SUPABASE=1)');
 
@@ -23,13 +20,13 @@ test.describe('tablero', () => {
     await page.getByTestId('new-task').click();
     await page.getByTestId('title').fill('Tarea de ejemplo e2e');
     await page.getByTestId('area-Personal').click();
-    await expect(page.getByTestId('start-now').getByRole('switch')).not.toBeChecked();
+    await expect(page.getByTestId('start-now')).not.toBeChecked();
     await page.getByTestId('save-task').click();
 
     const inSection = (section: string) => page.getByTestId(section).getByTestId(/^task-/).filter({ hasText: 'Tarea de ejemplo e2e' });
     const activeSection = page.getByTestId('section-active');
 
-    // Nace en Por iniciar: Activas sigue en 0, sin tarjetas ni cronómetro, solo "Nada activo".
+    // Nace en Por iniciar: Activas sigue en (0), sin tarjetas ni cronómetro, solo "Nada activo".
     await expect(inSection('section-backlog')).toBeVisible();
     await expect(page.getByText('Activas · 0')).toBeVisible();
     await expect(page.getByTestId('nothing-active')).toBeVisible();
@@ -64,8 +61,14 @@ test.describe('tablero', () => {
     await expect(page.getByTestId(/^task-/).filter({ hasText: 'Tarea de ejemplo e2e' })).toHaveCount(1);
     await expect(pending.getByTestId('clock')).toHaveText(/^\d+m$/);
 
-    // Finalizar → desaparece de Ahora y aparece en Completadas
-    await pending.getByTestId('complete').click();
+    // Finalizar (desde el detalle: la lista de pendientes solo ofrece Activar, P-011) → desaparece
+    // de Ahora y aparece en Completadas
+    await pending.getByTestId('open-task').click();
+    await expect(page.getByTestId('task-detail')).toBeVisible();
+    await page.getByTestId('task-detail').getByRole('button', { name: 'Finalizar' }).click();
+    await expect(page.getByTestId('task-status')).toContainText('completada');
+    await page.getByTestId('back').click();
+    await expect(page.getByTestId('home')).toBeVisible();
     await expect(page.getByTestId(/^task-/).filter({ hasText: 'Tarea de ejemplo e2e' })).toHaveCount(0);
     await page.getByRole('tab', { name: 'Completadas' }).click();
     await expect(page.getByTestId('done-screen')).toBeVisible();
@@ -79,7 +82,7 @@ test.describe('tablero', () => {
     await expect(inSection('section-pending')).toBeVisible();
   });
 
-  test('"+ Tarea" abre el alta; solicitante y tipo en línea; detalle con tramo manual; pausar, finalizar y reabrir', async ({ page }) => {
+  test('"Nueva tarea" abre la hoja; solicitante y tipo desde el Select; detalle con tramo manual; pausar, finalizar y reabrir', async ({ page }) => {
     await login(page);
     await createDefaultAreas(page);
 
@@ -89,23 +92,29 @@ test.describe('tablero', () => {
     await page.getByTestId('title').fill('Tarea con solicitante e2e');
     await page.getByTestId('area-Trabajo').click(); // track_by_type = true → pide tipo
 
-    await page.getByTestId('new-requester').click();
-    await page.getByTestId('requester-name').fill('Solicitante 1');
-    await page.getByTestId('save-requester').click();
-    await expect(page.getByTestId('requester-name')).toHaveCount(0);
+    // "+ Nuevo" vive dentro de la lista del Select (P-011)
+    await page.getByTestId('requester').click();
+    await page.getByTestId('requester-new').click();
+    await page.getByTestId('requester-new-name').fill('Solicitante 1');
+    await page.getByTestId('requester-new-save').click();
+    await expect(page.getByTestId('requester-new-name')).toHaveCount(0);
+    await expect(page.getByTestId('requester')).toContainText('Solicitante 1');
 
-    await page.getByTestId('new-work-type').click();
-    await page.getByTestId('work-type-name').fill('Tipo A');
-    await page.getByTestId('save-work-type').click();
-    await expect(page.getByTestId('work-type-name')).toHaveCount(0);
+    await page.getByTestId('work-type').click();
+    await page.getByTestId('work-type-new').click();
+    await page.getByTestId('work-type-new-name').fill('Tipo A');
+    await page.getByTestId('work-type-new-save').click();
+    await expect(page.getByTestId('work-type-new-name')).toHaveCount(0);
+    await expect(page.getByTestId('work-type')).toContainText('Tipo A');
 
-    // Encender "Iniciar al guardar (pasa a Pendientes)" → nace en Pendientes, NO activa (P-010)
+    // Encender "Iniciar al guardar" → el botón dice "Guardar e iniciar"; nace en Pendientes, NO activa (P-010)
+    await expect(page.getByTestId('save-task')).toHaveText('Guardar en Por iniciar');
     await page.getByTestId('start-now').click();
+    await expect(page.getByTestId('save-task')).toHaveText('Guardar e iniciar');
     await page.getByTestId('save-task').click();
     const card = page.getByTestId('section-pending').getByTestId(/^task-/).filter({ hasText: 'Tarea con solicitante e2e' });
     await expect(card).toBeVisible();
     await expect(card).toContainText('Solicitante 1');
-    await expect(card).toContainText('Tipo A');
     await expect(page.getByText('Activas · 0')).toBeVisible();
     await expect(page.getByTestId('section-active').getByTestId('clock')).toHaveCount(0);
     await expect(card.getByTestId('clock')).toHaveText(/^0m$/);
@@ -114,6 +123,7 @@ test.describe('tablero', () => {
     await card.getByTestId('open-task').click();
     await expect(page.getByTestId('task-detail')).toBeVisible();
     await expect(page.getByTestId('task-status')).toContainText('pendiente');
+    await expect(page.getByTestId('work-type')).toContainText('Tipo A');
     await expect(page.getByTestId('time-entry')).toHaveCount(0);
     const detail = page.getByTestId('task-detail');
     await detail.getByRole('button', { name: 'Activar' }).click();
@@ -141,37 +151,3 @@ test.describe('tablero', () => {
     await expect(pending.getByTestId('clock')).toHaveText(/^1h/);
   });
 });
-
-async function login(page: Page) {
-  const EMAIL = uniqueEmail();
-  await page.goto('/');
-  await page.getByTestId('email').fill(EMAIL);
-  await page.getByRole('button', { name: 'Enviar código' }).click();
-  await expect(page.getByTestId('otp')).toBeVisible();
-  const code = await otpFromMailpit(EMAIL);
-  await page.getByTestId('otp').fill(code);
-  await page.getByRole('button', { name: 'Entrar' }).click();
-  await expect(page.getByTestId('home')).toBeVisible({ timeout: 15_000 });
-}
-
-/** Cada login es un usuario nuevo (correo único) → siempre pasa por el primer uso. */
-async function createDefaultAreas(page: Page) {
-  await page.getByTestId('create-default-areas').click();
-  await expect(page.getByTestId('first-use')).toHaveCount(0);
-  await expect(page.getByTestId('area-filter').getByText('Personal', { exact: true })).toBeVisible();
-}
-
-async function otpFromMailpit(to: string): Promise<string> {
-  for (let i = 0; i < 20; i++) {
-    const res = await fetch(`${MAILPIT}/api/v1/search?query=${encodeURIComponent(`to:${to}`)}`);
-    const data = (await res.json()) as { messages?: { ID: string }[] };
-    const id = data.messages?.[0]?.ID;
-    if (id) {
-      const msg = (await (await fetch(`${MAILPIT}/api/v1/message/${id}`)).json()) as { Text?: string; HTML?: string };
-      const m = `${msg.Text ?? ''}\n${msg.HTML ?? ''}`.match(/\b(\d{6})\b/);
-      if (m) return m[1];
-    }
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  throw new Error('No llegó el código OTP al buzón local');
-}

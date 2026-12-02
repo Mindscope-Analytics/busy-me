@@ -1,0 +1,103 @@
+import { Check, Pause } from 'lucide-react-native';
+import { memo } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Button, Card, Dot, DueBadge, IconButton } from '@/components/ui';
+import { displayedClockSeconds } from '@/lib/board';
+import { daysToDue, formatHms } from '@/lib/time';
+import type { Area, BoardTask, Requester, WorkType } from '@/lib/types';
+import { colors, fonts, tintForDark, type } from '@/theme/tokens';
+
+export interface ActiveCardProps {
+  task: BoardTask;
+  now: Date;
+  area?: Area;
+  requester?: Requester;
+  workType?: WorkType;
+  /** hero: navy grande (primera activa en celular). compact: fila blanca con Pausar. grid: tarjeta de escritorio. */
+  variant: 'hero' | 'compact' | 'grid';
+  /** grid: la primera activa va en navy. */
+  dark?: boolean;
+  onPause: () => void;
+  onComplete: () => void;
+  onOpen: () => void;
+}
+
+/** Tarjeta de tarea activa con cronómetro en vivo (H:MM:SS). */
+export const ActiveCard = memo(function ActiveCard({ task, now, area, requester, workType, variant, dark, onPause, onComplete, onOpen }: ActiveCardProps) {
+  const clock = formatHms(displayedClockSeconds(task, now));
+  const isDark = variant === 'hero' || (variant === 'grid' && dark);
+  const metaParts = [area?.name, requester?.name, variant === 'grid' && area?.track_by_type ? workType?.name : undefined].filter(Boolean);
+  const meta = (
+    <View style={styles.meta}>
+      {area ? <Dot color={isDark ? tintForDark(area.color) : area.color} /> : null}
+      <Text style={[styles.metaText, isDark && styles.metaTextDark]} numberOfLines={1}>
+        {metaParts.join(' · ')}
+      </Text>
+    </View>
+  );
+  const title = (
+    <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={task.title} testID="open-task" style={styles.titleBlock}>
+      {meta}
+      <Text style={[styles.title, variant === 'grid' && styles.titleGrid, isDark && styles.titleDark]} numberOfLines={2}>
+        {task.title}
+      </Text>
+    </Pressable>
+  );
+
+  if (variant === 'compact') {
+    return (
+      <Card padding={0} style={styles.compact} testID={`task-${task.id}`} accessibilityLabel={task.title}>
+        {title}
+        <Text style={[type.monoMd, styles.clockCompact]} testID="clock">
+          {clock}
+        </Text>
+        <IconButton icon={Pause} label="Pausar" onPress={onPause} testID="pause" />
+      </Card>
+    );
+  }
+
+  const days = daysToDue(task.due_date, now);
+  return (
+    <Card tone={isDark ? 'navy' : 'surface'} padding={variant === 'grid' ? 18 : 14} style={[variant === 'hero' && styles.hero, variant === 'grid' && styles.grid]} testID={`task-${task.id}`} accessibilityLabel={task.title}>
+      <View style={styles.top}>
+        {title}
+        <Text style={[variant === 'grid' ? type.monoXl : type.monoLg, { color: isDark ? colors.tealOnNavy : colors.tealDeep }]} testID="clock">
+          {clock}
+        </Text>
+      </View>
+      <View style={styles.actions}>
+        {variant === 'grid' ? (
+          <>
+            <DueBadge days={days} onDark={isDark} />
+            <View style={styles.spacer} />
+            <Button label="Pausar" onPress={onPause} variant="secondary" onDark={isDark} testID="pause" />
+            <Button label="Finalizar" onPress={onComplete} variant="success" testID="complete" />
+          </>
+        ) : (
+          <>
+            <Button label="Pausar" onPress={onPause} variant="secondary" onDark icon={<Pause size={16} color={colors.onNavy} strokeWidth={2} />} style={styles.flex} testID="pause" />
+            <Button label="Finalizar" onPress={onComplete} variant="success" icon={<Check size={16} color={colors.white} strokeWidth={2.2} />} style={styles.flex} testID="complete" />
+          </>
+        )}
+      </View>
+    </Card>
+  );
+});
+
+const styles = StyleSheet.create({
+  hero: { gap: 10, paddingBottom: 12 },
+  grid: { gap: 14, borderRadius: 16, flexGrow: 1, flexBasis: 300, minWidth: 300 },
+  compact: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14 },
+  top: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  titleBlock: { flex: 1, minWidth: 0 },
+  meta: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  metaText: { fontFamily: fonts.text, fontSize: 12, lineHeight: 16, color: colors.textSecondary, flexShrink: 1 },
+  metaTextDark: { color: colors.onNavySecondary },
+  title: { fontFamily: fonts.textSemiBold, fontSize: 15, lineHeight: 20, color: colors.text, marginTop: 3 },
+  titleGrid: { fontSize: 16, lineHeight: 21, marginTop: 4 },
+  titleDark: { color: colors.onNavy },
+  clockCompact: { color: colors.tealDeep },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  spacer: { flex: 1 },
+  flex: { flex: 1 },
+});
