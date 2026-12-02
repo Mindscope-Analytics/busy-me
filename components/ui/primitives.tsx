@@ -27,10 +27,26 @@ export interface CardProps {
 
 export function Card({ children, tone = 'surface', padding = 14, style, testID, accessibilityLabel }: CardProps) {
   return (
-    <View style={[styles.card, styles[tone], { padding }, style]} testID={testID} accessibilityLabel={accessibilityLabel}>
+    <View style={[styles.card, styles[tone], paddingStyle(padding), style]} testID={testID} accessibilityLabel={accessibilityLabel}>
       {children}
     </View>
   );
+}
+
+/**
+ * El padding de Card se registra con StyleSheet.create (uno por valor) en vez de pasarse como
+ * objeto inline: en react-native-web un objeto inline se emite como `style="padding:0px"` y pisa
+ * los paddingVertical/paddingHorizontal que el consumidor pone en `style` (P-012: la tarjeta
+ * activa compacta se dibujaba sin padding). Como clase, los longhands del consumidor ganan.
+ */
+const paddingStyles = new Map<number, ViewStyle>();
+function paddingStyle(padding: number): ViewStyle {
+  let s = paddingStyles.get(padding);
+  if (!s) {
+    s = StyleSheet.create({ p: { padding } }).p;
+    paddingStyles.set(padding, s);
+  }
+  return s;
 }
 
 /** Estado vacío: una línea gris, discreta. */
