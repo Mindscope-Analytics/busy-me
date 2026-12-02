@@ -1,0 +1,63 @@
+/** P-013: validaciones del formulario "Ya la hice" (espejo de register_past_task) y borradores. */
+import { defaultEntry, entryFromIso, entryToIso, lastEndMoment, nextEntry, PAST_WORK_ERRORS, totalSeconds, validatePastWork, type DraftEntry } from '../lib/pastWork';
+
+// 2026-01-20 12:00 CDMX (UTC-6) = 18:00Z
+const now = new Date('2026-01-20T18:00:00Z');
+const e = (date: string, start: string, end: string, extra: Partial<DraftEntry> = {}): DraftEntry => ({ date, start, end, ...extra });
+
+describe('validatePastWork', () => {
+  it('acepta dos tramos pasados sin traslape con término = fin del último', () => {
+    const entries = [e('2026-01-12', '09:00', '11:00'), e('2026-01-13', '16:00', '17:30')];
+    expect(validatePastWork(entries, lastEndMoment(entries), now)).toBeNull();
+    expect(lastEndMoment(entries)).toEqual({ date: '2026-01-13', time: '17:30' });
+    expect(totalSeconds(entries)).toBe(2 * 3600 + 5400);
+  });
+  it('fin ≤ inicio', () => {
+    expect(validatePastWork([e('2026-01-12', '11:00', '11:00')], null, now)).toBe(PAST_WORK_ERRORS.order);
+    expect(validatePastWork([e('2026-01-12', '11:00', '10:00')], null, now)).toBe(PAST_WORK_ERRORS.order);
+  });
+  it('tramos traslapados; contiguos sí pasan', () => {
+    expect(validatePastWork([e('2026-01-12', '09:00', '11:00'), e('2026-01-12', '10:30', '12:00')], null, now)).toBe(PAST_WORK_ERRORS.overlap);
+    expect(validatePastWork([e('2026-01-12', '09:00', '11:00'), e('2026-01-12', '11:00', '12:00')], null, now)).toBeNull();
+  });
+  it('nada en el futuro (hora de negocio, no UTC)', () => {
+    // 2026-01-20 12:30 CDMX es futuro aunque en UTC (18:30Z) "parezca" el mismo día.
+    expect(validatePastWork([e('2026-01-20', '11:00', '12:30')], null, now)).toBe(PAST_WORK_ERRORS.future);
+    expect(validatePastWork([e('2026-01-20', '11:00', '12:00')], null, now)).toBeNull();
+  });
+  it('término: no futuro ni anterior al primer inicio; formato inválido', () => {
+    const entries = [e('2026-01-12', '09:00', '11:00')];
+    expect(validatePastWork(entries, { date: '2026-01-21', time: '09:00' }, now)).toBe(PAST_WORK_ERRORS.completedFuture);
+    expect(validatePastWork(entries, { date: '2026-01-11', time: '09:00' }, now)).toBe(PAST_WORK_ERRORS.completedBeforeStart);
+    expect(validatePastWork(entries, { date: '2026-01-12', time: '10:00' }, now)).toBeNull();
+    expect(validatePastWork(entries, { date: '2026-01-12', time: '99:00' }, now)).toBe(PAST_WORK_ERRORS.completedInvalid);
+    expect(validatePastWork([e('2026-01-12', 'x', '11:00')], null, now)).toBe(PAST_WORK_ERRORS.invalid);
+    expect(validatePastWork([], null, now)).toBe(PAST_WORK_ERRORS.empty);
+  });
+});
+
+describe('borradores', () => {
+  it('entryToIso usa America/Mexico_City y entryFromIso vuelve al mismo borrador', () => {
+    const iso = entryToIso(e('2026-01-12', '09:00', '11:00', { note: '  nota ' }));
+    expect(iso).toEqual({ started_at: '2026-01-12T15:00:00.000Z', ended_at: '2026-01-12T17:00:00.000Z', note: 'nota' });
+    expect(entryFromIso(iso!.started_at, iso!.ended_at, iso!.note)).toEqual({ date: '2026-01-12', start: '09:00', end: '11:00', endDate: undefined, note: 'nota' });
+  });
+  it('un tramo nocturno conserva la fecha de fin', () => {
+    const d = entryFromIso('2026-01-21T05:00:00Z', '2026-01-21T07:00:00Z'); // 23:00 → 01:00 CDMX
+    expect(d).toMatchObject({ date: '2026-01-20', start: '23:00', end: '01:00', endDate: '2026-01-21' });
+    expect(entryToIso(d)).toMatchObject({ started_at: '2026-01-21T05:00:00.000Z', ended_at: '2026-01-21T07:00:00.000Z' });
+  });
+  it('defaultEntry: hoy, última hora completa, redondeado a 5 min y nunca en el futuro', () => {
+    const d = defaultEntry(new Date('2026-01-20T18:07:00Z')); // 12:07 CDMX
+    expect(d).toEqual({ date: '2026-01-20', start: '11:05', end: '12:05', endDate: undefined });
+    expect(validatePastWork([d], null, new Date('2026-01-20T18:07:00Z'))).toBeNull();
+    // Poco después de medianoche: el tramo cruza el día y sigue siendo válido.
+    const d2 = defaultEntry(new Date('2026-01-21T06:20:00Z')); // 00:20 CDMX
+    expect(d2).toEqual({ date: '2026-01-20', start: '23:20', end: '00:20', endDate: '2026-01-21' });
+    expect(validatePastWork([d2], null, new Date('2026-01-21T06:20:00Z'))).toBeNull();
+  });
+  it('nextEntry arranca donde terminó el anterior y dura una hora', () => {
+    expect(nextEntry(e('2026-01-12', '09:00', '11:00'))).toEqual({ date: '2026-01-12', start: '11:00', end: '12:00' });
+    expect(nextEntry(e('2026-01-12', '22:00', '23:30'))).toEqual({ date: '2026-01-12', start: '23:30', end: '23:59' });
+  });
+});

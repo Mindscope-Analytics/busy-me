@@ -1,11 +1,14 @@
 import { router } from 'expo-router';
-import { Calendar, Plus } from 'lucide-react-native';
+import { Plus } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { AreaChip, Button, Card, FieldLabel, IconButton, Input, SegmentedControl, Select, SettingRow, SheetFrame, Switch } from '@/components/ui';
+import { TimeRangeFields } from '@/components/TimeRangeFields';
+import { AreaChip, Button, Card, DatePicker, FieldLabel, IconButton, Input, SegmentedControl, Select, SettingRow, SheetFrame, Switch, TimePicker } from '@/components/ui';
 import { useBoard } from '@/hooks/useBoard';
+import { useNow } from '@/hooks/useNow';
+import { defaultEntry, entryToIso, lastEndMoment, momentToDate, nextEntry, totalSeconds, validatePastWork, type DraftEntry, type DraftMoment } from '@/lib/pastWork';
 import * as q from '@/lib/queries';
-import { addDays, formatWeekdayDate, isValidYmd, nextFriday, toBusinessDate } from '@/lib/time';
+import { addDays, formatHm, nextFriday, toBusinessDate } from '@/lib/time';
 import type { Priority } from '@/lib/types';
 import { AREA_PALETTE, colors, fonts, radius } from '@/theme/tokens';
 
@@ -14,27 +17,39 @@ const PRIORITIES = [
   { value: 2 as Priority, label: 'Media' },
   { value: 3 as Priority, label: 'Baja' },
 ];
+type Mode = 'todo' | 'done';
+const MODES = [
+  { value: 'todo' as Mode, label: 'Por hacer' },
+  { value: 'done' as Mode, label: 'Ya la hice' },
+];
 
 /**
- * Alta de tarea en una hoja (inferior en celular, diálogo en escritorio). Nace en "Por iniciar";
- * con el interruptor encendido pasa a Pendientes sin arrancar el cronómetro (P-010).
- * Solicitante y tipo se eligen en un Select que permite crear en línea; el área también.
+ * Alta de tarea en una hoja (inferior en celular, diálogo en escritorio). "Por hacer": nace en
+ * "Por iniciar"; con el interruptor pasa a Pendientes sin cronómetro (P-010). "Ya la hice"
+ * (P-013): uno o más tramos pasados y fecha de término; queda en Completadas vía
+ * register_past_task. Fechas y horas con pickers, siempre en America/Mexico_City.
  */
 export default function NewTaskScreen() {
   const { catalogs, refresh, setNotice } = useBoard();
-  const today = toBusinessDate(new Date());
+  const now = useNow(60_000);
+  const today = toBusinessDate(now);
 
+  const [mode, setMode] = useState<Mode>('todo');
   const [title, setTitle] = useState('');
   const [areaId, setAreaId] = useState<string | null>(catalogs.areas[0]?.id ?? null);
   const [requesterId, setRequesterId] = useState<string | null>(null);
   const [workTypeId, setWorkTypeId] = useState<string | null>(null);
-  const [due, setDue] = useState('');
-  const [dueOpen, setDueOpen] = useState(false);
+  const [due, setDue] = useState<string | null>(null);
   const [priority, setPriority] = useState<Priority>(2);
   const [startNow, setStartNow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [newArea, setNewArea] = useState<{ name: string; color: string; track: boolean } | null>(null);
+
+  // "Ya la hice": tramos y término (por defecto sigue al fin del último tramo hasta que se edita).
+  const [entries, setEntries] = useState<DraftEntry[]>(() => [defaultEntry(new Date())]);
+  const [completed, setCompleted] = useState<DraftMoment | null>(null);
+  const completedShown = completed ?? lastEndMoment(entries) ?? { date: today, time: '18:00' };
 
   // Si la hoja se abre antes de que lleguen los catálogos, toma la primera área al llegar.
   useEffect(() => {
@@ -83,22 +98,26 @@ export default function NewTaskScreen() {
 
   async function save() {
     if (!areaId) return setError('Elige o crea un área.');
-    if (due !== '' && !isValidYmd(due)) return setError('Fecha inválida (AAAA-MM-DD).');
-    const created = await run(() =>
-      q.createTask(
-        {
-          title,
-          area_id: areaId,
-          requester_id: requesterId,
-          work_type_id: area?.track_by_type ? workTypeId : null,
-          project_id: null,
-          due_date: due === '' ? null : due,
-          priority,
-          notes: null,
-        },
-        startNow
-      )
-    );
+    const base = {
+      title,
+      area_id: areaId,
+      requester_id: requesterId,
+      work_type_id: area?.track_by_type ? workTypeId : null,
+      project_id: null,
+      due_date: due,
+      priority,
+      notes: null,
+    };
+    if (mode === 'done') {
+      const problem = validatePastWork(entries, completedShown, new Date());
+      if (problem) return setError(problem);
+      const iso = entries.map(entryToIso).filter((e): e is NonNullable<typeof e> => e !== null);
+      const completedAt = momentToDate(completedShown)?.toISOString() ?? null;
+      const created = await run(() => q.registerPastTask({ ...base, entries: iso, completed_at: completedAt }));
+      if (created) router.back();
+      return;
+    }
+    const created = await run(() => q.createTask(base, startNow));
     if (created) {
       if (created.startError) setNotice(created.startError);
       router.back();
@@ -111,7 +130,9 @@ export default function NewTaskScreen() {
     { label: 'Viernes', value: nextFriday(today) },
   ];
   const dueIsQuick = quick.some((d) => d.value === due);
-  const toggleDue = (v: string) => setDue((cur) => (cur === v ? '' : v));
+  const toggleDue = (v: string) => setDue((cur) => (cur === v ? null : v));
+  const total = totalSeconds(entries);
+  const saveLabel = busy ? 'Guardando…' : mode === 'done' ? 'Guardar en Completadas' : startNow ? 'Guardar e iniciar' : 'Guardar en Por iniciar';
 
   return (
     <View style={styles.backdrop}>
@@ -122,14 +143,16 @@ export default function NewTaskScreen() {
         footer={
           <View style={styles.footer}>
             {error ? (
-              <Text style={styles.error} accessibilityRole="alert">
+              <Text style={styles.error} accessibilityRole="alert" testID="form-error">
                 {error}
               </Text>
             ) : null}
-            <Button label={busy ? 'Guardando…' : startNow ? 'Guardar e iniciar' : 'Guardar en Por iniciar'} variant="primary" size="lg" onPress={() => void save()} disabled={busy} testID="save-task" />
+            <Button label={saveLabel} variant="primary" size="lg" onPress={() => void save()} disabled={busy} testID="save-task" />
           </View>
         }
       >
+        <SegmentedControl options={MODES} value={mode} onChange={setMode} label="Tipo de registro" testID="mode" />
+
         <View style={styles.field}>
           <FieldLabel>Título</FieldLabel>
           <Input testID="title" placeholder="¿Qué hay que hacer?" value={title} onChangeText={setTitle} autoFocus maxLength={200} onSubmitEditing={() => void save()} accessibilityLabel="Título" />
@@ -169,6 +192,38 @@ export default function NewTaskScreen() {
           </View>
         ) : null}
 
+        {mode === 'done' ? (
+          <View style={styles.field} testID="past-work">
+            <FieldLabel>Tramos trabajados</FieldLabel>
+            {entries.map((e, i) => (
+              <Card key={i} padding={12} style={styles.entryCard}>
+                <TimeRangeFields
+                  value={e}
+                  maxDate={today}
+                  seconds={(() => {
+                    const r = entryToIso(e);
+                    return r ? Math.max(0, (new Date(r.ended_at).getTime() - new Date(r.started_at).getTime()) / 1000) : 0;
+                  })()}
+                  onChange={(next) => setEntries((cur) => cur.map((x, j) => (j === i ? next : x)))}
+                  onRemove={entries.length > 1 ? () => setEntries((cur) => cur.filter((_, j) => j !== i)) : undefined}
+                  testID={`entry-${i}`}
+                />
+              </Card>
+            ))}
+            <View style={styles.rowBetween}>
+              <Button label="+ Agregar tramo" variant="tint" size="sm" onPress={() => setEntries((cur) => [...cur, nextEntry(cur[cur.length - 1])])} testID="add-entry" />
+              <Text style={styles.total} testID="past-total">
+                Total {formatHm(total)}
+              </Text>
+            </View>
+            <FieldLabel>Fecha de término</FieldLabel>
+            <View style={styles.wrap}>
+              <DatePicker label="Fecha de término" value={completedShown.date} onChange={(d) => setCompleted({ ...completedShown, date: d ?? completedShown.date })} max={today} variant="field" testID="completed-date" />
+              <TimePicker label="Hora de término" value={completedShown.time} onChange={(t) => setCompleted({ ...completedShown, time: t })} testID="completed-time" />
+            </View>
+          </View>
+        ) : null}
+
         <View style={styles.field}>
           <FieldLabel>Vence</FieldLabel>
           <View style={styles.wrap}>
@@ -177,12 +232,8 @@ export default function NewTaskScreen() {
                 <Text style={[styles.dateChipText, due === d.value && styles.dateChipTextSelected]}>{d.label}</Text>
               </Pressable>
             ))}
-            <Pressable onPress={() => setDueOpen((v) => !v)} accessibilityRole="button" accessibilityLabel="Elegir fecha" accessibilityState={{ expanded: dueOpen, selected: due !== '' && !dueIsQuick }} style={[styles.dateChip, styles.dateChipTint]} testID="due-pick">
-              <Calendar size={14} color={colors.ceruleanHover} strokeWidth={2} />
-              <Text style={[styles.dateChipText, styles.dateChipTintText]}>{due !== '' && !dueIsQuick ? formatWeekdayDate(due) || due : 'Fecha'}</Text>
-            </Pressable>
+            <DatePicker label="Fecha de vencimiento" value={dueIsQuick ? null : due} onChange={setDue} clearable today={today} variant="chip" testID="due-pick" />
           </View>
-          {dueOpen ? <Input testID="due" placeholder="AAAA-MM-DD" value={due} onChangeText={setDue} autoCapitalize="none" maxLength={10} accessibilityLabel="Fecha de vencimiento" /> : null}
         </View>
 
         <View style={styles.field}>
@@ -190,7 +241,7 @@ export default function NewTaskScreen() {
           <SegmentedControl options={PRIORITIES} value={priority} onChange={setPriority} label="Prioridad" testID="priority" />
         </View>
 
-        <SettingRow title="Iniciar al guardar" description="Pasa a Pendientes. No arranca el cronómetro." nativeID="start-now-label" control={<Switch value={startNow} onValueChange={setStartNow} label="Iniciar al guardar" testID="start-now" />} />
+        {mode === 'todo' ? <SettingRow title="Iniciar al guardar" description="Pasa a Pendientes. No arranca el cronómetro." nativeID="start-now-label" control={<Switch value={startNow} onValueChange={setStartNow} label="Iniciar al guardar" testID="start-now" />} /> : null}
       </SheetFrame>
     </View>
   );
@@ -200,18 +251,19 @@ const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(15,27,45,0.55)' },
   field: { gap: 6 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   twoCols: { flexDirection: 'row', gap: 10 },
   inline: { gap: 10, marginTop: 4 },
+  entryCard: { gap: 8, borderRadius: radius.md },
   actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
   swatch: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'transparent' },
   swatchSelected: { borderColor: colors.navy },
   swatchDot: { width: 20, height: 20, borderRadius: 10 },
   dateChip: { height: 34, paddingHorizontal: 10, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', gap: 6 },
   dateChipSelected: { backgroundColor: colors.navy, borderColor: colors.navy },
-  dateChipTint: { backgroundColor: colors.ceruleanTint, borderColor: colors.ceruleanTint },
   dateChipText: { fontFamily: fonts.text, fontSize: 13, color: colors.text },
   dateChipTextSelected: { color: colors.onNavy, fontFamily: fonts.textMedium },
-  dateChipTintText: { color: colors.ceruleanHover, fontFamily: fonts.textSemiBold },
+  total: { fontFamily: fonts.mono, fontSize: 13, color: colors.text },
   footer: { gap: 8 },
   error: { fontFamily: fonts.text, fontSize: 13, color: colors.overdue },
 });

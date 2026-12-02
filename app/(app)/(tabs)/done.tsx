@@ -8,11 +8,13 @@ import { Empty } from '@/components/ui';
 import { useBoard } from '@/hooks/useBoard';
 import { useNow } from '@/hooks/useNow';
 import { groupTasks, recentlyDone } from '@/lib/board';
+import { confirmAsync } from '@/lib/confirm';
 import * as q from '@/lib/queries';
+import { deleteTaskMessage } from '@/lib/taskText';
 import { useIsDesktop } from '@/theme/responsive';
 import { type } from '@/theme/tokens';
 
-/** Completadas en los últimos 30 días, con Reabrir. */
+/** Completadas en los últimos 30 días (por completed_at, más reciente primero), con Reabrir y Borrar. */
 export default function DoneScreen() {
   const now = useNow(60_000);
   const desktop = useIsDesktop();
@@ -41,6 +43,9 @@ export default function DoneScreen() {
             requester={t.requester_id ? requesters.get(t.requester_id) : undefined}
             actions={[{ label: 'Reabrir', onPress: () => void act(() => q.reopenTask(t.id)), testID: 'reopen' }]}
             onOpen={() => router.push({ pathname: '/task/[id]', params: { id: t.id } })}
+            onDelete={async () => {
+              if (await confirmAsync('Borrar tarea', deleteTaskMessage(t.total_clock_seconds), 'Borrar')) await act(() => q.deleteTask(t.id));
+            }}
           />
         ))}
       </View>

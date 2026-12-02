@@ -42,6 +42,16 @@ test.describe('capturas del diseño v1', () => {
     await page.getByTestId('title').fill('Tarea de ejemplo');
     await page.getByTestId('area-Trabajo').click();
     await shot(page, 'nueva-tarea-movil');
+    // "Ya la hice" (P-013): tramos con pickers y fecha de término; luego el calendario abierto.
+    await page.getByTestId('mode-done').click();
+    await expect(page.getByTestId('past-work')).toBeVisible();
+    await page.getByTestId('add-entry').click();
+    await expect(page.getByTestId('entry-1')).toBeVisible();
+    await shot(page, 'nueva-tarea-ya-la-hice-movil');
+    await page.getByTestId('entry-0-date').click();
+    await expect(page.getByTestId('entry-0-date-calendar')).toBeVisible();
+    await shot(page, 'calendario-movil');
+    await page.getByTestId('entry-0-date-sheet-close').click();
     await page.getByTestId('new-task-form-close').click();
 
     await page.getByRole('tab', { name: 'Completadas' }).click();
@@ -51,8 +61,26 @@ test.describe('capturas del diseño v1', () => {
     await page.getByRole('tab', { name: 'Ajustes' }).click();
     await expect(page.getByTestId('area-editor')).toBeVisible();
     await shot(page, 'ajustes-movil');
+
+    // Filtro con 4 áreas de nombre largo (P-013): los chips hacen wrap y ninguno se trunca.
+    await longAreaNames(page);
+    await page.goto('/');
+    await expectBoard(page);
+    const filter = page.getByTestId('area-filter');
+    for (const name of LONG_AREAS) await expect(filter.getByRole('button', { name })).toBeVisible();
+    await shot(page, 'ahora-movil-4-areas');
   });
 });
+
+const LONG_AREAS = ['Área de operaciones regionales', 'Área de proyectos especiales', 'Área de investigación aplicada', 'Área de administración general'];
+
+/** Renombra las tres áreas por defecto con nombres largos y crea una cuarta (datos ficticios). */
+async function longAreaNames(page: Page) {
+  const api = restClient(await sessionToken(page));
+  const areas = await api.select<{ id: string; name: string }>('areas', 'select=id,name&order=sort_order');
+  for (let i = 0; i < 3; i++) await api.update('areas', `id=eq.${areas[i].id}`, { name: LONG_AREAS[i] });
+  await api.insert('areas', [{ name: LONG_AREAS[3], color: '#E8590C', sort_order: 3 }]);
+}
 
 async function expectBoard(page: Page) {
   await expect(page.getByTestId('home')).toBeVisible();

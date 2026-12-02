@@ -119,7 +119,7 @@ test.describe('tablero', () => {
     await expect(page.getByTestId('section-active').getByTestId('clock')).toHaveCount(0);
     await expect(card.getByTestId('clock')).toHaveText(/^0m$/);
 
-    // Detalle: Activar abre un tramo; agregar tramo manual (1 h por defecto) → dos tramos y reloj ≥ 1 h
+    // Detalle: Activar abre un tramo; agregar tramo manual (última hora completa por defecto, con pickers) → dos tramos y reloj ≥ 1 h
     await card.getByTestId('open-task').click();
     await expect(page.getByTestId('task-detail')).toBeVisible();
     await expect(page.getByTestId('task-status')).toContainText('pendiente');
@@ -130,7 +130,7 @@ test.describe('tablero', () => {
     await expect(page.getByTestId('task-status')).toContainText('activa');
     await expect(page.getByTestId('time-entry')).toHaveCount(1);
     await page.getByTestId('add-entry').click();
-    await page.getByTestId('entry-note').fill('Tramo manual e2e');
+    await page.getByTestId('entry-new-note').fill('Tramo manual e2e');
     await page.getByTestId('entry-add').click();
     await expect(page.getByTestId('time-entry')).toHaveCount(2);
     await expect(page.getByTestId('totals')).toHaveText(/^Reloj 1:0\d:\d\d · Asignado/);

@@ -148,7 +148,12 @@ export function errorMessage(e: unknown): string {
     if (/cannot be activated|cannot be started|cannot be reopened/.test(e.message)) return 'Esa tarea ya está cerrada.';
     if (/not found/.test(e.message)) return 'La tarea ya no existe.';
     if (/tasks_area_id_fkey/.test(e.message)) return 'No se puede borrar el área: tiene tareas asociadas.';
-    if (/ended_after_started/.test(e.message)) return 'El fin debe ser posterior al inicio.';
+    if (/ended_after_started|entries: end must be after start/.test(e.message)) return 'El fin debe ser posterior al inicio.';
+    if (/entries: overlap/.test(e.message)) return 'Hay tramos que se traslapan.';
+    if (/entries: cannot be in the future|task times: cannot be in the future|completed_at: cannot be in the future/.test(e.message)) return 'Las fechas no pueden estar en el futuro.';
+    if (/completed_at: cannot be before started_at/.test(e.message)) return 'El término no puede ser anterior al inicio.';
+    if (/entries: at least one entry/.test(e.message)) return 'Agrega al menos un tramo.';
+    if (/has no times to update|cannot take completed_at/.test(e.message)) return 'Esa tarea no admite ese cambio de fechas.';
     if (/solo se (crea|modifica) con/.test(e.message)) return 'Pausa el cronómetro antes de editar ese tramo.';
     return e.message;
   }
@@ -236,6 +241,48 @@ export async function cutTimerAt(taskId: string, cutoff: Date): Promise<void> {
   if (cutoff > new Date(last.started_at) && cutoff < new Date(last.ended_at)) {
     await updateTimeEntry(last.id, { started_at: last.started_at, ended_at: cutoff.toISOString(), note: last.note });
   }
+}
+
+// ── Trabajo pasado (P-013): todo por RPC, nunca insert directo de una tarea done ─────────
+const closedEntrySchema = z
+  .object({ started_at: isoDate, ended_at: isoDate, note: z.string().trim().max(500).nullable() })
+  .refine((e) => new Date(e.ended_at) > new Date(e.started_at), { message: 'El fin debe ser posterior al inicio.' });
+
+export const pastTaskSchema = newTaskSchema.extend({
+  entries: z.array(closedEntrySchema).min(1, 'Agrega al menos un tramo.'),
+  /** ISO; null = fin del último tramo. */
+  completed_at: isoDate.nullable(),
+});
+export type PastTask = z.infer<typeof pastTaskSchema>;
+
+/** Registra una tarea ya hecha con sus tramos (register_past_task valida de nuevo en la base). */
+export async function registerPastTask(input: z.input<typeof pastTaskSchema>): Promise<{ id: string }> {
+  const t = pastTaskSchema.parse(input);
+  const row = unwrap(
+    await supabase.rpc('register_past_task', {
+      p_title: t.title,
+      p_area_id: t.area_id,
+      p_entries: t.entries,
+      p_completed_at: t.completed_at,
+      p_requester_id: t.requester_id,
+      p_work_type_id: t.work_type_id,
+      p_project_id: t.project_id,
+      p_priority: t.priority,
+      p_notes: t.notes,
+      p_due_date: t.due_date,
+    })
+  ) as { id: string };
+  return { id: row.id };
+}
+
+export const taskTimesSchema = z
+  .object({ started_at: isoDate.nullable(), completed_at: isoDate.nullable() })
+  .refine((t) => !t.started_at || !t.completed_at || new Date(t.completed_at) >= new Date(t.started_at), { message: 'El término no puede ser anterior al inicio.' });
+
+/** Corrige inicio/término de una tarea started o done (null conserva el valor). */
+export async function updateTaskTimes(taskId: string, times: z.input<typeof taskTimesSchema>): Promise<void> {
+  const t = taskTimesSchema.parse(times);
+  unwrap(await supabase.rpc('update_task_times', { p_task_id: uuid.parse(taskId), p_started_at: t.started_at, p_completed_at: t.completed_at }));
 }
 
 // ── Ajustes: catálogos ───────────────────────────────────────────────────────────────────

@@ -3,13 +3,16 @@ import { ChevronLeft } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ScreenShell } from '@/components/ScreenShell';
-import { AreaChip, Button, Card, Empty, FieldLabel, IconButton, Input, SectionHeader, SegmentedControl, Select } from '@/components/ui';
+import { TimeRangeFields } from '@/components/TimeRangeFields';
+import { AreaChip, Button, Card, DatePicker, Empty, FieldLabel, IconButton, Input, SectionHeader, SegmentedControl, Select, TimePicker } from '@/components/ui';
 import { useBoard } from '@/hooks/useBoard';
 import { useNow } from '@/hooks/useNow';
 import { displayedClockSeconds } from '@/lib/board';
 import { confirmAsync } from '@/lib/confirm';
+import { defaultEntry, entryFromIso, entryToIso, momentToDate, validatePastWork, type DraftEntry, type DraftMoment } from '@/lib/pastWork';
 import * as q from '@/lib/queries';
-import { formatBusinessDateTime, formatHm, formatHms, parseBusinessDateTime, secondsSince } from '@/lib/time';
+import { deleteTaskMessage } from '@/lib/taskText';
+import { formatBusinessDateTime, formatBusinessTime, formatHm, formatHms, secondsSince, toBusinessDate } from '@/lib/time';
 import type { Priority, TimeEntry } from '@/lib/types';
 import { colors, fonts, radius, type } from '@/theme/tokens';
 
@@ -19,7 +22,7 @@ const PRIORITIES = [
   { value: 3 as Priority, label: 'Baja' },
 ];
 
-/** Detalle de tarea: edición de campos y lista de tramos editable (los cerrados). */
+/** Detalle de tarea: edición de campos, inicio/término (tareas completadas) y tramos cerrados, con pickers (P-013). */
 export default function TaskDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const now = useNow();
@@ -92,7 +95,9 @@ export default function TaskDetailScreen() {
       <Card padding={14} style={styles.card}>
         <Field label="Título" value={task.title} onSave={(v) => run(() => q.updateTask(task.id, { title: v }))} testID="detail-title" />
         <Field label="Notas" value={task.notes ?? ''} multiline onSave={(v) => run(() => q.updateTask(task.id, { notes: v.trim() === '' ? null : v }))} />
-        <Field label="Vence (AAAA-MM-DD, vacío = sin fecha)" value={task.due_date ?? ''} onSave={(v) => run(() => q.updateTask(task.id, { due_date: v.trim() === '' ? null : v.trim() }))} />
+        <View style={styles.wrap}>
+          <DatePicker label="Vence" value={task.due_date} onChange={(d) => void run(() => q.updateTask(task.id, { due_date: d }))} clearable variant="field" placeholder="Sin fecha" testID="due" />
+        </View>
         <View style={styles.field}>
           <FieldLabel>Prioridad</FieldLabel>
           <SegmentedControl options={PRIORITIES} value={task.priority} onChange={(p) => void run(() => q.updateTask(task.id, { priority: p }))} label="Prioridad" testID="priority" />
@@ -124,6 +129,9 @@ export default function TaskDetailScreen() {
               </Text>
             </View>
           </View>
+          {task.status === 'done' && task.started_at && task.completed_at ? (
+            <TaskTimes startedAt={task.started_at} completedAt={task.completed_at} today={toBusinessDate(now)} onSave={(times) => run(() => q.updateTaskTimes(task.id, times))} />
+          ) : null}
           <View style={styles.wrap}>
             {task.status === 'done' ? (
               <Button label="Reabrir" variant="tint" onPress={() => void act(() => q.reopenTask(task.id))} />
@@ -173,7 +181,7 @@ export default function TaskDetailScreen() {
           size="sm"
           style={styles.selfStart}
           onPress={async () => {
-            if (await confirmAsync('Borrar tarea', `Se borra "${task.title}" y todos sus tramos.`, 'Borrar')) {
+            if (await confirmAsync('Borrar tarea', deleteTaskMessage(task.total_clock_seconds), 'Borrar')) {
               if (await run(() => q.deleteTask(task.id))) router.back();
             }
           }}
@@ -220,24 +228,22 @@ function EntryRow({
   onDelete: () => Promise<void>;
 }) {
   const open = entry.ended_at === null;
-  const [start, setStart] = useState(formatBusinessDateTime(new Date(entry.started_at)));
-  const [end, setEnd] = useState(entry.ended_at ? formatBusinessDateTime(new Date(entry.ended_at)) : '');
-  const [note, setNote] = useState(entry.note ?? '');
+  const [draft, setDraft] = useState<DraftEntry>(() => entryFromIso(entry.started_at, entry.ended_at ?? entry.started_at, entry.note));
   const [err, setErr] = useState('');
   useEffect(() => {
-    setStart(formatBusinessDateTime(new Date(entry.started_at)));
-    setEnd(entry.ended_at ? formatBusinessDateTime(new Date(entry.ended_at)) : '');
-    setNote(entry.note ?? '');
+    setDraft(entryFromIso(entry.started_at, entry.ended_at ?? entry.started_at, entry.note));
   }, [entry]);
   const seconds = open ? secondsSince(entry.started_at, now) : (entry.duration_seconds ?? 0);
+  const iso = entryToIso(draft);
+  const draftSeconds = iso ? (new Date(iso.ended_at).getTime() - new Date(iso.started_at).getTime()) / 1000 : 0;
 
   async function save() {
-    const s = parseBusinessDateTime(start);
-    const e = parseBusinessDateTime(end);
-    if (!s || !e) return setErr('Formato: AAAA-MM-DD HH:mm');
-    if (e <= s) return setErr('El fin debe ser posterior al inicio.');
+    const problem = validatePastWork([draft], null, now);
+    if (problem) return setErr(problem);
+    const r = entryToIso(draft);
+    if (!r) return setErr('Revisa la fecha y las horas del tramo.');
     setErr('');
-    await onSave({ started_at: s.toISOString(), ended_at: e.toISOString(), note: note.trim() === '' ? null : note.trim() });
+    await onSave(r);
   }
 
   return (
@@ -250,14 +256,10 @@ function EntryRow({
         {!open ? <Button label="Borrar" variant="ghost" size="sm" onPress={() => void onDelete()} /> : null}
       </View>
       {open ? (
-        <Text style={type.caption}>Inicio {start}</Text>
+        <Text style={type.caption}>Inicio {formatBusinessDateTime(new Date(entry.started_at))}</Text>
       ) : (
         <>
-          <View style={styles.wrap}>
-            <Input style={styles.half} value={start} onChangeText={setStart} placeholder="Inicio AAAA-MM-DD HH:mm" autoCapitalize="none" accessibilityLabel="Inicio del tramo" />
-            <Input style={styles.half} value={end} onChangeText={setEnd} placeholder="Fin AAAA-MM-DD HH:mm" autoCapitalize="none" accessibilityLabel="Fin del tramo" />
-          </View>
-          <Input value={note} onChangeText={setNote} placeholder="Nota (opcional)" maxLength={500} accessibilityLabel="Nota del tramo" />
+          <TimeRangeFields value={draft} onChange={setDraft} maxDate={toBusinessDate(now)} seconds={draftSeconds} withNote testID={`entry-${entry.id}`} />
           {err ? <Text style={styles.error}>{err}</Text> : null}
           <Button label="Guardar tramo" variant="secondary" size="sm" style={styles.selfStart} onPress={() => void save()} />
         </>
@@ -267,43 +269,71 @@ function EntryRow({
 }
 
 function ManualEntry({ now, onAdd }: { now: Date; onAdd: (started_at: string, ended_at: string, note: string | null) => Promise<boolean> }) {
-  const [openForm, setOpenForm] = useState(false);
-  const [start, setStart] = useState('');
-  const [end, setEnd] = useState('');
-  const [note, setNote] = useState('');
+  const [draft, setDraft] = useState<DraftEntry | null>(null);
   const [err, setErr] = useState('');
 
-  function begin() {
-    const e = new Date(Math.floor(now.getTime() / 60_000) * 60_000);
-    setEnd(formatBusinessDateTime(e));
-    setStart(formatBusinessDateTime(new Date(e.getTime() - 3_600_000)));
-    setOpenForm(true);
-  }
   async function add() {
-    const s = parseBusinessDateTime(start);
-    const e = parseBusinessDateTime(end);
-    if (!s || !e) return setErr('Formato: AAAA-MM-DD HH:mm');
-    if (e <= s) return setErr('El fin debe ser posterior al inicio.');
+    if (!draft) return;
+    const problem = validatePastWork([draft], null, now);
+    if (problem) return setErr(problem);
+    const r = entryToIso(draft);
+    if (!r) return setErr('Revisa la fecha y las horas del tramo.');
     setErr('');
-    if (await onAdd(s.toISOString(), e.toISOString(), note.trim() === '' ? null : note.trim())) {
-      setOpenForm(false);
-      setNote('');
-    }
+    if (await onAdd(r.started_at, r.ended_at, r.note)) setDraft(null);
   }
-  if (!openForm) return <Button label="Agregar tramo manual" variant="tint" size="sm" style={styles.selfStart} onPress={begin} testID="add-entry" />;
+  if (!draft) return <Button label="Agregar tramo manual" variant="tint" size="sm" style={styles.selfStart} onPress={() => setDraft(defaultEntry(now))} testID="add-entry" />;
   return (
     <Card padding={12} style={styles.entry} testID="manual-entry">
-      <View style={styles.wrap}>
-        <Input style={styles.half} value={start} onChangeText={setStart} placeholder="Inicio AAAA-MM-DD HH:mm" autoCapitalize="none" accessibilityLabel="Inicio del tramo" testID="entry-start" />
-        <Input style={styles.half} value={end} onChangeText={setEnd} placeholder="Fin AAAA-MM-DD HH:mm" autoCapitalize="none" accessibilityLabel="Fin del tramo" testID="entry-end" />
-      </View>
-      <Input value={note} onChangeText={setNote} placeholder="Nota (opcional)" maxLength={500} accessibilityLabel="Nota del tramo" testID="entry-note" />
+      <TimeRangeFields value={draft} onChange={setDraft} maxDate={toBusinessDate(now)} withNote testID="entry-new" />
       {err ? <Text style={styles.error}>{err}</Text> : null}
       <View style={styles.wrap}>
         <Button label="Agregar" variant="primary" onPress={() => void add()} testID="entry-add" />
-        <Button label="Cancelar" variant="ghost" onPress={() => setOpenForm(false)} />
+        <Button label="Cancelar" variant="ghost" onPress={() => setDraft(null)} />
       </View>
     </Card>
+  );
+}
+
+/** Inicio y término de una tarea completada, editables con pickers; se guardan por update_task_times. */
+function TaskTimes({ startedAt, completedAt, today, onSave }: { startedAt: string; completedAt: string; today: string; onSave: (t: { started_at: string; completed_at: string }) => Promise<boolean> }) {
+  const toMoment = (iso: string): DraftMoment => ({ date: toBusinessDate(new Date(iso)), time: formatBusinessTime(new Date(iso)) });
+  const [start, setStart] = useState<DraftMoment>(() => toMoment(startedAt));
+  const [end, setEnd] = useState<DraftMoment>(() => toMoment(completedAt));
+  const [err, setErr] = useState('');
+  useEffect(() => setStart(toMoment(startedAt)), [startedAt]);
+  useEffect(() => setEnd(toMoment(completedAt)), [completedAt]);
+  const dirty = start.date !== toMoment(startedAt).date || start.time !== toMoment(startedAt).time || end.date !== toMoment(completedAt).date || end.time !== toMoment(completedAt).time;
+
+  async function save() {
+    const s = momentToDate(start);
+    const e = momentToDate(end);
+    if (!s || !e) return setErr('Revisa las fechas.');
+    if (e < s) return setErr('El término no puede ser anterior al inicio.');
+    if (s > new Date() || e > new Date()) return setErr('Las fechas no pueden estar en el futuro.');
+    setErr('');
+    await onSave({ started_at: s.toISOString(), completed_at: e.toISOString() });
+  }
+  return (
+    <View style={styles.field} testID="task-times">
+      <View style={styles.wrap}>
+        <View style={styles.field}>
+          <FieldLabel>Inicio</FieldLabel>
+          <View style={styles.wrap}>
+            <DatePicker label="Fecha de inicio" value={start.date} onChange={(d) => setStart({ ...start, date: d ?? start.date })} max={today} variant="field" testID="started-date" />
+            <TimePicker label="Hora de inicio" value={start.time} onChange={(t) => setStart({ ...start, time: t })} testID="started-time" />
+          </View>
+        </View>
+        <View style={styles.field}>
+          <FieldLabel>Término</FieldLabel>
+          <View style={styles.wrap}>
+            <DatePicker label="Fecha de término" value={end.date} onChange={(d) => setEnd({ ...end, date: d ?? end.date })} max={today} variant="field" testID="completed-date" />
+            <TimePicker label="Hora de término" value={end.time} onChange={(t) => setEnd({ ...end, time: t })} testID="completed-time" />
+          </View>
+        </View>
+      </View>
+      {err ? <Text style={styles.error}>{err}</Text> : null}
+      {dirty ? <Button label="Guardar fechas" variant="secondary" size="sm" style={styles.selfStart} onPress={() => void save()} testID="save-times" /> : null}
+    </View>
   );
 }
 
