@@ -9,7 +9,7 @@ import { useBoard } from '@/hooks/useBoard';
 import { useNow } from '@/hooks/useNow';
 import { displayedClockSeconds } from '@/lib/board';
 import { confirmAsync } from '@/lib/confirm';
-import { defaultEntry, entryFromIso, entryToIso, momentToDate, validatePastWork, type DraftEntry, type DraftMoment } from '@/lib/pastWork';
+import { defaultEntry, entryFromIso, entryToIso, momentToDate, validatePastWork, validateTaskTimes, type DraftEntry, type DraftMoment } from '@/lib/pastWork';
 import * as q from '@/lib/queries';
 import { deleteTaskMessage } from '@/lib/taskText';
 import { formatBusinessDateTime, formatBusinessTime, formatHm, formatHms, secondsSince, toBusinessDate } from '@/lib/time';
@@ -305,11 +305,11 @@ function TaskTimes({ startedAt, completedAt, today, onSave }: { startedAt: strin
   const dirty = start.date !== toMoment(startedAt).date || start.time !== toMoment(startedAt).time || end.date !== toMoment(completedAt).date || end.time !== toMoment(completedAt).time;
 
   async function save() {
-    const s = momentToDate(start);
-    const e = momentToDate(end);
-    if (!s || !e) return setErr('Revisa las fechas.');
-    if (e < s) return setErr('El término no puede ser anterior al inicio.');
-    if (s > new Date() || e > new Date()) return setErr('Las fechas no pueden estar en el futuro.');
+    // Mismas reglas que update_task_times en la base (inicio ≤ término, nada en el futuro).
+    const problem = validateTaskTimes(start, end, new Date());
+    if (problem) return setErr(problem);
+    const s = momentToDate(start)!;
+    const e = momentToDate(end)!;
     setErr('');
     await onSave({ started_at: s.toISOString(), completed_at: e.toISOString() });
   }

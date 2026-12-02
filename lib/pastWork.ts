@@ -118,6 +118,16 @@ export function validatePastWork(entries: DraftEntry[], completed: DraftMoment |
   return null;
 }
 
+/** Inicio y término de una tarea (editor del detalle): inicio ≤ término, nada en el futuro. */
+export function validateTaskTimes(start: DraftMoment, end: DraftMoment, now: Date): string | null {
+  const s = momentToDate(start);
+  const e = momentToDate(end);
+  if (!s || !e) return PAST_WORK_ERRORS.completedInvalid;
+  if (s.getTime() > now.getTime() || e.getTime() > now.getTime()) return PAST_WORK_ERRORS.completedFuture;
+  if (e.getTime() < s.getTime()) return PAST_WORK_ERRORS.completedBeforeStart;
+  return null;
+}
+
 /** Fin del último tramo (por orden de fin) como momento de negocio: valor por defecto del término. */
 export function lastEndMoment(entries: DraftEntry[]): DraftMoment | null {
   let best: { t: number; m: DraftMoment } | null = null;

@@ -1,8 +1,8 @@
 import { X } from 'lucide-react-native';
 import { StyleSheet, Text, View } from 'react-native';
-import { DatePicker, IconButton, Input, TimePicker } from '@/components/ui';
+import { Button, DatePicker, IconButton, Input, TimePicker } from '@/components/ui';
 import type { DraftEntry } from '@/lib/pastWork';
-import { formatHm } from '@/lib/time';
+import { addDays, formatHm } from '@/lib/time';
 import { colors, fonts } from '@/theme/tokens';
 
 export interface TimeRangeFieldsProps {
@@ -20,7 +20,8 @@ export interface TimeRangeFieldsProps {
 
 /**
  * Un tramo con pickers (P-013): fecha + hora de inicio + hora de fin, todo en America/Mexico_City.
- * Si el tramo guardado termina otro día (cronómetro nocturno), aparece además la fecha de fin.
+ * "Termina otro día" añade la fecha de fin (tramo nocturno, p. ej. 23:00 → 01:00); también aparece
+ * al editar un tramo guardado que cruza la medianoche.
  */
 export function TimeRangeFields({ value, onChange, maxDate, seconds, onRemove, withNote, testID }: TimeRangeFieldsProps) {
   return (
@@ -44,8 +45,11 @@ export function TimeRangeFields({ value, onChange, maxDate, seconds, onRemove, w
           <View style={styles.date}>
             <DatePicker label="Termina el día" value={value.endDate} onChange={(d) => onChange({ ...value, endDate: d ?? undefined })} max={maxDate} variant="field" testID={`${testID}-end-date`} />
           </View>
+          <Button label="Mismo día" variant="ghost" size="sm" onPress={() => onChange({ ...value, endDate: undefined })} testID={`${testID}-same-day`} />
         </View>
-      ) : null}
+      ) : (
+        <Button label="Termina otro día" variant="ghost" size="sm" style={styles.selfStart} onPress={() => onChange({ ...value, endDate: addDays(value.date, 1) })} testID={`${testID}-next-day`} />
+      )}
       {withNote ? <Input value={value.note ?? ''} onChangeText={(v) => onChange({ ...value, note: v })} placeholder="Nota (opcional)" maxLength={500} accessibilityLabel="Nota del tramo" testID={`${testID}-note`} /> : null}
       {seconds !== undefined ? (
         <Text style={styles.duration} testID={`${testID}-duration`}>
@@ -64,5 +68,6 @@ const styles = StyleSheet.create({
   time: { gap: 6 },
   label: { fontFamily: fonts.textSemiBold, fontSize: 12, lineHeight: 16, color: colors.textSecondary },
   remove: { marginBottom: 4 },
+  selfStart: { alignSelf: 'flex-start' },
   duration: { fontFamily: fonts.mono, fontSize: 13, color: colors.textSecondary },
 });

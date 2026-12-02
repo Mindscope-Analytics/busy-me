@@ -3,6 +3,7 @@
  * (horas, minutos de 5 en 5 y valor exacto). Misma implementación JS en web y Android.
  */
 import { fireEvent, render, screen, within } from '@testing-library/react-native';
+import { TimeRangeFields } from '../components/TimeRangeFields';
 import { DatePicker, TimePicker } from '../components/ui';
 import { colors } from '../theme/tokens';
 
@@ -87,5 +88,20 @@ describe('TimePicker', () => {
     fireEvent.changeText(screen.getByTestId('t-exact'), '7:5');
     fireEvent.press(screen.getByTestId('t-done'));
     expect(onChange).toHaveBeenCalledWith('07:05');
+  });
+});
+
+describe('TimeRangeFields', () => {
+  it('"Termina otro día" añade la fecha de fin (día siguiente) y "Mismo día" la quita', () => {
+    const onChange = jest.fn();
+    const value = { date: '2026-12-01', start: '23:00', end: '01:00' };
+    render(<TimeRangeFields value={value} onChange={onChange} maxDate="2026-12-02" testID="r" />);
+    expect(screen.queryByTestId('r-end-date')).toBeNull();
+    fireEvent.press(screen.getByTestId('r-next-day'));
+    expect(onChange).toHaveBeenCalledWith({ ...value, endDate: '2026-12-02' });
+    screen.rerender(<TimeRangeFields value={{ ...value, endDate: '2026-12-02' }} onChange={onChange} maxDate="2026-12-02" testID="r" />);
+    expect(screen.getByTestId('r-end-date')).toHaveTextContent('Mié 2 dic');
+    fireEvent.press(screen.getByTestId('r-same-day'));
+    expect(onChange).toHaveBeenLastCalledWith({ ...value, endDate: undefined });
   });
 });

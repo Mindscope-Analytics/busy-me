@@ -1,5 +1,5 @@
 /** P-013: validaciones del formulario "Ya la hice" (espejo de register_past_task) y borradores. */
-import { defaultEntry, entryFromIso, entryToIso, lastEndMoment, nextEntry, PAST_WORK_ERRORS, totalSeconds, validatePastWork, type DraftEntry } from '../lib/pastWork';
+import { defaultEntry, entryFromIso, entryToIso, lastEndMoment, nextEntry, PAST_WORK_ERRORS, totalSeconds, validatePastWork, validateTaskTimes, type DraftEntry } from '../lib/pastWork';
 
 // 2026-01-20 12:00 CDMX (UTC-6) = 18:00Z
 const now = new Date('2026-01-20T18:00:00Z');
@@ -33,6 +33,17 @@ describe('validatePastWork', () => {
     expect(validatePastWork(entries, { date: '2026-01-12', time: '99:00' }, now)).toBe(PAST_WORK_ERRORS.completedInvalid);
     expect(validatePastWork([e('2026-01-12', 'x', '11:00')], null, now)).toBe(PAST_WORK_ERRORS.invalid);
     expect(validatePastWork([], null, now)).toBe(PAST_WORK_ERRORS.empty);
+  });
+});
+
+describe('validateTaskTimes (inicio/término del detalle)', () => {
+  it('inicio ≤ término, nada en el futuro, formato', () => {
+    const start = { date: '2026-01-12', time: '09:00' };
+    expect(validateTaskTimes(start, { date: '2026-01-13', time: '17:30' }, now)).toBeNull();
+    expect(validateTaskTimes(start, { date: '2026-01-12', time: '09:00' }, now)).toBeNull();
+    expect(validateTaskTimes(start, { date: '2026-01-11', time: '09:00' }, now)).toBe(PAST_WORK_ERRORS.completedBeforeStart);
+    expect(validateTaskTimes(start, { date: '2026-01-21', time: '09:00' }, now)).toBe(PAST_WORK_ERRORS.completedFuture);
+    expect(validateTaskTimes(start, { date: '2026-01-12', time: '9x' }, now)).toBe(PAST_WORK_ERRORS.completedInvalid);
   });
 });
 
