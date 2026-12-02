@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
   h1: { fontSize: 28, fontWeight: '800', color: colors.text },
   content: { paddingBottom: 24 },
   error: { color: colors.overdue, marginVertical: 8 },
-  muted: { color: colors.muted },
+  muted: { color: colors.textSecondary },
   firstUse: { backgroundColor: colors.surface, borderRadius: 14, borderWidth: 1, borderColor: colors.border, padding: 16, gap: 10, marginTop: 12 },
   firstUseTitle: { fontSize: 18, fontWeight: '700' },
 });

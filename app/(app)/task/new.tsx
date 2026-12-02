@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
-import { Button, Chip, colors } from '@/components/ui';
+import { Button, AreaChip, colors } from '@/components/ui';
 import { useBoard } from '@/hooks/useBoard';
 import * as q from '@/lib/queries';
 import { addDays, toBusinessDate } from '@/lib/time';
@@ -125,16 +125,16 @@ export default function NewTaskScreen() {
         <Text style={styles.label}>Área</Text>
         <View style={styles.wrap}>
           {catalogs.areas.map((a) => (
-            <Chip key={a.id} label={a.name} color={a.color} selected={a.id === areaId} onPress={() => pickArea(a.id)} testID={`area-${a.name}`} />
+            <AreaChip key={a.id} name={a.name} color={a.color} selected={a.id === areaId} onPress={() => pickArea(a.id)} testID={`area-${a.name}`} />
           ))}
-          <Chip label="+ Nueva área" onPress={() => setNewArea({ name: '', color: AREA_COLORS[catalogs.areas.length % AREA_COLORS.length], track: false })} />
+          <AreaChip name="+ Nueva área" onPress={() => setNewArea({ name: '', color: AREA_COLORS[catalogs.areas.length % AREA_COLORS.length], track: false })} />
         </View>
         {newArea ? (
           <View style={styles.inline}>
             <TextInput style={styles.input} placeholder="Nombre del área" value={newArea.name} onChangeText={(v) => setNewArea({ ...newArea, name: v })} maxLength={60} />
             <View style={styles.wrap}>
               {AREA_COLORS.map((c) => (
-                <Chip key={c} label=" " color={c} selected={newArea.color === c} onPress={() => setNewArea({ ...newArea, color: c })} />
+                <AreaChip key={c} name=" " color={c} selected={newArea.color === c} onPress={() => setNewArea({ ...newArea, color: c })} />
               ))}
             </View>
             <View style={styles.switchRow}>
@@ -152,11 +152,11 @@ export default function NewTaskScreen() {
           <>
             <Text style={styles.label}>Solicitante</Text>
             <View style={styles.wrap}>
-              <Chip label="Nadie" selected={requesterId === null} onPress={() => setRequesterId(null)} />
+              <AreaChip name="Nadie" selected={requesterId === null} onPress={() => setRequesterId(null)} />
               {requesters.map((r) => (
-                <Chip key={r.id} label={r.name} selected={r.id === requesterId} onPress={() => setRequesterId(r.id)} />
+                <AreaChip key={r.id} name={r.name} selected={r.id === requesterId} onPress={() => setRequesterId(r.id)} />
               ))}
-              <Chip label="+ Nuevo" onPress={() => setNewRequester('')} testID="new-requester" />
+              <AreaChip name="+ Nuevo" onPress={() => setNewRequester('')} testID="new-requester" />
             </View>
             {newRequester !== null ? (
               <View style={styles.inline}>
@@ -174,11 +174,11 @@ export default function NewTaskScreen() {
           <>
             <Text style={styles.label}>Tipo de trabajo</Text>
             <View style={styles.wrap}>
-              <Chip label="Sin tipo" selected={workTypeId === null} onPress={() => setWorkTypeId(null)} />
+              <AreaChip name="Sin tipo" selected={workTypeId === null} onPress={() => setWorkTypeId(null)} />
               {workTypes.map((w) => (
-                <Chip key={w.id} label={w.name} selected={w.id === workTypeId} onPress={() => setWorkTypeId(w.id)} />
+                <AreaChip key={w.id} name={w.name} selected={w.id === workTypeId} onPress={() => setWorkTypeId(w.id)} />
               ))}
-              <Chip label="+ Nuevo" onPress={() => setNewType('')} testID="new-work-type" />
+              <AreaChip name="+ Nuevo" onPress={() => setNewType('')} testID="new-work-type" />
             </View>
             {newType !== null ? (
               <View style={styles.inline}>
@@ -194,18 +194,18 @@ export default function NewTaskScreen() {
 
         <Text style={styles.label}>Vence</Text>
         <View style={styles.wrap}>
-          <Chip label="Sin fecha" selected={due === ''} onPress={() => setDue('')} />
-          <Chip label="Hoy" selected={due === today} onPress={() => setDue(today)} />
-          <Chip label="Mañana" selected={due === addDays(today, 1)} onPress={() => setDue(addDays(today, 1))} />
-          <Chip label="+3 d" selected={due === addDays(today, 3)} onPress={() => setDue(addDays(today, 3))} />
-          <Chip label="+1 sem" selected={due === addDays(today, 7)} onPress={() => setDue(addDays(today, 7))} />
+          <AreaChip name="Sin fecha" selected={due === ''} onPress={() => setDue('')} />
+          <AreaChip name="Hoy" selected={due === today} onPress={() => setDue(today)} />
+          <AreaChip name="Mañana" selected={due === addDays(today, 1)} onPress={() => setDue(addDays(today, 1))} />
+          <AreaChip name="+3 d" selected={due === addDays(today, 3)} onPress={() => setDue(addDays(today, 3))} />
+          <AreaChip name="+1 sem" selected={due === addDays(today, 7)} onPress={() => setDue(addDays(today, 7))} />
         </View>
         <TextInput testID="due" style={styles.input} placeholder="AAAA-MM-DD" value={due} onChangeText={setDue} autoCapitalize="none" maxLength={10} />
 
         <Text style={styles.label}>Prioridad</Text>
         <View style={styles.wrap}>
           {([1, 2, 3] as Priority[]).map((p) => (
-            <Chip key={p} label={p === 1 ? 'Alta' : p === 2 ? 'Media' : 'Baja'} selected={priority === p} onPress={() => setPriority(p)} />
+            <AreaChip key={p} name={p === 1 ? 'Alta' : p === 2 ? 'Media' : 'Baja'} selected={priority === p} onPress={() => setPriority(p)} />
           ))}
         </View>
 
@@ -225,7 +225,7 @@ export default function NewTaskScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: { padding: 16, gap: 8, maxWidth: 560, width: '100%', alignSelf: 'center' },
-  label: { fontSize: 13, fontWeight: '700', color: colors.muted, marginTop: 12, textTransform: 'uppercase' },
+  label: { fontSize: 13, fontWeight: '700', color: colors.textSecondary, marginTop: 12, textTransform: 'uppercase' },
   input: { borderWidth: 1, borderColor: colors.border, borderRadius: 10, padding: 12, fontSize: 16, backgroundColor: colors.surface, minHeight: 44 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   inline: { gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },

@@ -34,7 +34,7 @@ export const testTask: BoardTask = {
 
 const rows: Record<string, unknown[]> = {
   v_tasks_board: [testTask],
-  areas: [{ id: TEST_AREA_ID, name: 'Área A', color: '#2563eb', track_by_type: false, sort_order: 0 }],
+  areas: [{ id: TEST_AREA_ID, name: 'Área A', color: '#2E6FF2', track_by_type: false, sort_order: 0 }],
 };
 
 export function createAppSupabaseMock(opts: { signedIn: boolean }) {

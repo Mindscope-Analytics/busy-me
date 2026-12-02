@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Button, Chip, Empty, SectionHeader, colors } from '@/components/ui';
+import { Button, AreaChip, Empty, SectionHeader, colors } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { useBoard } from '@/hooks/useBoard';
 import { confirmAsync } from '@/lib/confirm';
@@ -41,7 +41,7 @@ export default function SettingsScreen() {
         ) : null}
         <View style={styles.wrap}>
           {catalogs.areas.map((a) => (
-            <Chip key={a.id} label={a.name} color={a.color} selected={area?.id === a.id} onPress={() => setSelected(a.id)} testID={`settings-area-${a.name}`} />
+            <AreaChip key={a.id} name={a.name} color={a.color} selected={area?.id === a.id} onPress={() => setSelected(a.id)} testID={`settings-area-${a.name}`} />
           ))}
         </View>
         <View style={styles.row}>
@@ -93,7 +93,7 @@ function AreaEditor({ area }: { area: Area }) {
       <Text style={styles.label}>Color</Text>
       <View style={styles.wrap}>
         {AREA_COLORS.map((c) => (
-          <Chip key={c} label=" " color={c} selected={area.color === c} onPress={() => void act(() => q.updateArea(area.id, { color: c }))} />
+          <AreaChip key={c} name=" " color={c} selected={area.color === c} onPress={() => void act(() => q.updateArea(area.id, { color: c }))} />
         ))}
       </View>
       <View style={styles.switchRow}>
@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
   content: { paddingHorizontal: 16, paddingBottom: 24, gap: 8, maxWidth: 640, width: '100%', alignSelf: 'center' },
   h1: { fontSize: 28, fontWeight: '800', color: colors.text, paddingTop: 12 },
-  label: { fontSize: 13, fontWeight: '700', color: colors.muted, marginTop: 12, textTransform: 'uppercase' },
+  label: { fontSize: 13, fontWeight: '700', color: colors.textSecondary, marginTop: 12, textTransform: 'uppercase' },
   input: { borderWidth: 1, borderColor: colors.border, borderRadius: 10, padding: 12, fontSize: 16, backgroundColor: colors.surface, minHeight: 44 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 },
@@ -191,6 +191,6 @@ const styles = StyleSheet.create({
   card: { gap: 4, padding: 12, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, marginTop: 8 },
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, minHeight: 44 },
   text: { fontSize: 15, color: colors.text },
-  muted: { color: colors.muted },
+  muted: { color: colors.textSecondary },
   error: { color: colors.overdue },
 });

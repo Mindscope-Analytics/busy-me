@@ -6,6 +6,7 @@
 import { z } from 'zod';
 import { supabase } from '@/lib/supabase';
 import { isValidYmd } from '@/lib/time';
+import { AREA_PALETTE } from '@/theme/tokens';
 import type { Area, BoardTask, Project, Requester, TimeAllocated, TimeEntry, WorkType } from '@/lib/types';
 
 const uuid = z.string().uuid();
@@ -121,9 +122,9 @@ export async function createWorkType(areaId: string, typeName: string): Promise<
 
 /** Primer uso: tres áreas genéricas editables. */
 export const DEFAULT_AREAS: NewArea[] = [
-  { name: 'Trabajo', color: '#2563eb', track_by_type: true },
-  { name: 'Personal', color: '#16a34a', track_by_type: false },
-  { name: 'Estudios', color: '#9333ea', track_by_type: false },
+  { name: 'Trabajo', color: AREA_PALETTE[0], track_by_type: true },
+  { name: 'Personal', color: AREA_PALETTE[1], track_by_type: false },
+  { name: 'Estudios', color: AREA_PALETTE[2], track_by_type: false },
 ];
 /** Idempotente: si ya hay áreas (doble toque, otra pestaña) no inserta nada. */
 export async function createDefaultAreas(): Promise<void> {
