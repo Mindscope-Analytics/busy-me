@@ -168,8 +168,12 @@ do_app() {
   log "Sirviendo Busy Me en $LOCAL_WEB_URL, solo en 127.0.0.1 (Ctrl+C para parar; el stack sigue arriba)."
   [ "$open_url" != "$LOCAL_WEB_URL" ] && log "URL principal (PC y celular, por Tailscale): $open_url"
   cd "$REPO_ROOT"
-  pnpm exec serve dist-personal -l "tcp://127.0.0.1:$WEB_PORT" -s -n &
+  [ -x node_modules/.bin/serve ] || die "Falta node_modules/.bin/serve: corre 'pnpm install' en $REPO_ROOT."
+  # El shim de .bin hace `exec node`, así que $pid es el servidor mismo (con `pnpm exec` sería pnpm
+  # y matarlo podría dejar a serve huérfano; claude-review PR 19). El trap lo cierra al salir.
+  node_modules/.bin/serve dist-personal -l "tcp://127.0.0.1:$WEB_PORT" -s -n &
   local pid=$!
+  trap 'kill "$pid" 2>/dev/null || true' EXIT
   wait_http "$LOCAL_WEB_URL" || { kill "$pid" 2>/dev/null || true; die "El servidor web no respondió en $LOCAL_WEB_URL."; }
   command -v ss >/dev/null 2>&1 || { kill "$pid" 2>/dev/null || true; die "Falta 'ss' (iproute2): no puedo verificar que $WEB_PORT escuche solo en 127.0.0.1."; }
   local listeners; listeners="$(port_listeners "$WEB_PORT")"

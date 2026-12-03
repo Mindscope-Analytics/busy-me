@@ -137,6 +137,7 @@ check "ensure_node tolera set -u al cargar nvm.sh" 0 "$( (set -u; PATH="$T/nopat
 
 echo "Servidor web solo en loopback (P-016):"
 check "solo 127.0.0.1 → ok" 0 "$(loopback_only_listeners "127.0.0.1:8090"; echo $?)"
+check "[::1] (loopback IPv6) → ok" 0 "$(loopback_only_listeners "[::1]:8090"; echo $?)"
 check "0.0.0.0 → rechazado" 1 "$(loopback_only_listeners "0.0.0.0:8090"; echo $?)"
 check "* (todas las interfaces) → rechazado" 1 "$(loopback_only_listeners "*:8090"; echo $?)"
 check "[::] → rechazado" 1 "$(loopback_only_listeners "[::]:8090"; echo $?)"

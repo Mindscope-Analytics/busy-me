@@ -103,13 +103,13 @@ ensure_node() {
 }
 
 # ── Servidor web local ────────────────────────────────────────────────────────
-# loopback_only_listeners <líneas "addr:puerto"> → 0 si hay al menos una y todas son 127.0.0.1.
-# `serve` imprime "Network: http://<ip LAN>:<puerto>" aunque esté ligado a 127.0.0.1 (lo calcula
-# de las interfaces, no del bind), así que la verdad se comprueba con `ss`, no con su banner.
+# loopback_only_listeners <líneas "addr:puerto"> → 0 si hay al menos una y todas son loopback
+# (127.0.0.1 o [::1]). `serve` imprime "Network: http://<ip LAN>:<puerto>" aunque esté ligado a
+# 127.0.0.1 (lo calcula de las interfaces, no del bind): la verdad se comprueba con `ss`.
 loopback_only_listeners() {
   local lines="$1"
   [ -n "$lines" ] || return 1
-  if printf '%s\n' "$lines" | grep -qvE '^127\.0\.0\.1:[0-9]+$'; then return 1; fi
+  if printf '%s\n' "$lines" | grep -qvE '^(127\.0\.0\.1|\[::1\]):[0-9]+$'; then return 1; fi
   return 0
 }
 # port_listeners <puerto> → direcciones locales "addr:puerto" que escuchan TCP en ese puerto.
