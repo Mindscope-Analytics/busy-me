@@ -131,9 +131,9 @@ check "ensure_node no hace nada si pnpm ya está en el PATH" 0 "$( (ensure_node)
 mkdir -p "$T/nvm" "$T/nvmbin" "$T/nopath"
 printf '#!/bin/sh\necho 12.0.0\n' > "$T/nvmbin/pnpm"; chmod +x "$T/nvmbin/pnpm"
 printf 'export PATH="%s:$PATH"\n' "$T/nvmbin" > "$T/nvm/nvm.sh"
-check "sin pnpm en PATH carga nvm desde NVM_DIR y lo encuentra" "0 12.0.0" "$( (PATH="$T/nopath:/usr/bin:/bin" NVM_DIR="$T/nvm" ensure_node >/dev/null 2>&1; printf '%s %s' $? "$(pnpm -v 2>/dev/null)") )"
-check "sin pnpm ni nvm aborta con mensaje" 1 "$( (PATH="$T/nopath:/usr/bin:/bin" NVM_DIR="$T/no-nvm" HOME="$T/no-home" ensure_node) >/dev/null 2>&1; echo $?)"
-check "ensure_node tolera set -u al cargar nvm.sh" 0 "$( (set -u; PATH="$T/nopath:/usr/bin:/bin" NVM_DIR="$T/nvm" ensure_node) >/dev/null 2>&1; echo $?)"
+check "sin pnpm en PATH carga nvm desde NVM_DIR y lo encuentra" "0 12.0.0" "$( (PATH="$T/nopath" NVM_DIR="$T/nvm" ensure_node >/dev/null 2>&1; printf '%s %s' $? "$(pnpm -v 2>/dev/null)") )"
+check "sin pnpm ni nvm aborta con mensaje" 1 "$( (PATH="$T/nopath" NVM_DIR="$T/no-nvm" HOME="$T/no-home" ensure_node) >/dev/null 2>&1; echo $?)"
+check "ensure_node tolera set -u al cargar nvm.sh" 0 "$( (set -u; PATH="$T/nopath" NVM_DIR="$T/nvm" ensure_node) >/dev/null 2>&1; echo $?)"
 
 echo "Servidor web solo en loopback (P-016):"
 check "solo 127.0.0.1 → ok" 0 "$(loopback_only_listeners "127.0.0.1:8090"; echo $?)"
