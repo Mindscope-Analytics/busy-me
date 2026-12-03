@@ -25,6 +25,9 @@
 #   7. rm sobre /, ~, $HOME, .git, ., .., * ; supabase db reset --linked/--db-url (con flags
 #      intermedios); supabase projects delete.
 #   8. alias de shell/git y xargs que envuelvan git push o gh (no se pueden inspeccionar).
+#   9. Stack personal (~/.busyme-personal, busy-me-personal, puertos 4432x): db reset,
+#      stop --no-backup, docker rm/volume rm, truncate/drop/delete from; y lectura o copia de
+#      los respaldos (*/BusyMe/backups/*, busyme-AAAAMMDD-HHMM.sql).
 # Los cuerpos de heredoc reales (<<EOF … EOF) se ignoran: son datos, no comandos. No cuentan
 # como heredoc: << entre comillas, tras #, <<< (here-string) ni << dentro de $(( )).
 set -uf   # -f: sin expansión de globs al iterar tokens
@@ -115,6 +118,7 @@ check_path() { # <ruta o patrón>
   if is_sensitive_base "$base"; then deny "no se leen ni copian archivos sensibles ($tok). Si necesitas un valor, pide que viva en .env.example como placeholder."; fi
   case "$low" in
     handoff/*.json|*/handoff/*.json) deny "no se leen archivos de handoff/**/*.json ($tok)." ;;
+    */busyme/backups/?*|busyme-[0-9]*.sql|*/busyme-[0-9]*.sql) deny "los respaldos del stack personal contienen datos reales; no se leen ni se copian ($tok)." ;;
   esac
   case "$tok" in
     *[\*\?\[]*)
@@ -226,6 +230,42 @@ while IFS= read -r seg; do
   fi
   if printf '%s' "$seg" | grep -qE "${B}supabase +(-[^ ]+ +([^ -][^ ]* +)?)*projects +delete( |$)"; then
     deny "supabase projects delete es una decisión humana."
+  fi
+done <<< "$segs"
+
+# ── 9. Stack personal (datos reales, P-015 / ADR-0010) ────────────────────────
+# El stack personal vive en ~/.busyme-personal (project_id busy-me-personal, puertos 4432x).
+# Nunca recibe db reset, stop --no-backup, borrado de volúmenes ni DDL/DML destructivo.
+PERSONAL_RE='personal|4432[0-9]'
+cd_track() { # <segmento> <dir actual> → dir tras un `cd`
+  local target; target="$(printf '%s' "$1" | awk '{print $2}')"
+  case "$target" in ""|"~") printf '%s' "$HOME" ;; "~/"*) printf '%s/%s' "$HOME" "${target#\~/}" ;; /*) printf '%s' "$target" ;; -) printf '%s' "$2" ;; *) printf '%s/%s' "$2" "$target" ;; esac
+}
+dir9="${cwd:-$PWD}"
+while IFS= read -r seg; do
+  if printf '%s' "$seg" | grep -qE '^cd( |$)'; then dir9="$(cd_track "$seg" "$dir9")"; continue; fi
+  if printf '%s' "$seg" | grep -qE "${B}supabase +(-[^ ]+ +([^ -][^ ]* +)?)*stop( |$)" && printf '%s' "$seg" | grep -qE -- '--no-backup' \
+     && printf '%s' "$seg" | grep -qE -- '(^| )--all( |$)'; then
+    deny "supabase stop --all --no-backup borraría también el volumen del stack personal."
+  fi
+  if printf '%s' "$seg" | grep -qE "${B}docker +(volume +prune|system +prune)( |$)" && printf '%s' "$seg" | grep -qE -- '(^| )(-a|--all|--volumes|-af|-fa)( |$)|volume +prune'; then
+    deny "docker volume/system prune puede borrar el volumen del stack personal (datos reales)."
+  fi
+  hits=0
+  printf '%s' "$seg" | grep -qiE "$PERSONAL_RE" && hits=1
+  printf '%s' "$dir9" | grep -qi 'busyme-personal' && hits=1
+  [ "$hits" = 1 ] || continue
+  if printf '%s' "$seg" | grep -qE "${B}supabase +(-[^ ]+ +([^ -][^ ]* +)?)*db +reset( |$)"; then
+    deny "supabase db reset sobre el stack personal borra datos reales. Solo el stack de desarrollo del repo se resetea."
+  fi
+  if printf '%s' "$seg" | grep -qE "${B}supabase +(-[^ ]+ +([^ -][^ ]* +)?)*stop( |$)" && printf '%s' "$seg" | grep -qE -- '--no-backup'; then
+    deny "supabase stop --no-backup sobre el stack personal borra sus volúmenes. Usa scripts/personal.sh down."
+  fi
+  if printf '%s' "$seg" | grep -qE "${B}docker +(volume +(rm|prune)|rm|compose +down|system +prune)( |$)"; then
+    deny "borrar contenedores o volúmenes del stack personal destruye datos reales."
+  fi
+  if printf '%s' "$seg" | grep -qiE "${B}(truncate|drop +(table|schema|database)|delete +from)${B}"; then
+    deny "DDL/DML destructivo contra el stack personal. Si hace falta, lo hace la persona a mano."
   fi
 done <<< "$segs"
 

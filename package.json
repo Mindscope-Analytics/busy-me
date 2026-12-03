@@ -12,7 +12,7 @@
     "prepare": "bash scripts/setup-hooks.sh",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test": "jest --ci && pnpm run test:guard && pnpm run test:privacy",
+    "test": "jest --ci && pnpm run test:guard && pnpm run test:privacy && pnpm run test:personal",
     "test:guard": "bash scripts/test-guard.sh",
     "lint:workflows": "actionlint",
     "check:rls": "bash scripts/check-rls.sh",
@@ -21,6 +21,11 @@
     "db:stop": "supabase stop",
     "db:reset": "supabase db reset",
     "db:test": "supabase test db",
+    "personal": "bash scripts/personal.sh app",
+    "personal:up": "bash scripts/personal.sh up",
+    "personal:down": "bash scripts/personal.sh down",
+    "personal:backup": "bash scripts/personal.sh backup",
+    "personal:status": "bash scripts/personal.sh status",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
@@ -30,7 +35,8 @@
     "e2e:web": "playwright test",
     "e2e:mobile": "maestro test .maestro/",
     "deploy:web": "npx -y wrangler@4 pages deploy dist --project-name ${CF_PAGES_PROJECT:-app}",
-    "test:privacy": "bash scripts/test-private-terms.sh"
+    "test:privacy": "bash scripts/test-private-terms.sh",
+    "test:personal": "bash scripts/test-personal.sh"
   },
   "main": "expo-router/entry",
   "jest": {

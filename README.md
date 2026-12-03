@@ -50,6 +50,27 @@ Las capturas del diseño v1 (`e2e/screens.spec.ts`, datos ficticios, 390x844 y 1
 escriben en `e2e-screenshots/` (ignorado por git) y el job `e2e` las publica como artifact
 `screens-v1`. El sistema de diseño vive en `theme/tokens.ts` y `components/ui/` (ADR-0008).
 
+## Uso personal en local (sin nube)
+
+Para capturar datos reales en tu PC mientras no hay proyecto en la nube, hay un **segundo
+stack** de Supabase fuera del repo (`~/.busyme-personal`, puertos 4432x) que los tests nunca
+tocan. Todo pasa por `scripts/personal.sh`; detalle en `docs/uso-personal-local.md`.
+
+```bash
+pnpm personal            # Docker → stack personal → respaldo → migraciones → web en http://localhost:8090
+pnpm personal:status     # estado, conteos por tabla, último respaldo
+pnpm personal:backup     # dump de solo datos a /mnt/c/Claude/BusyMe/backups (conserva 30)
+pnpm personal:down       # para el stack; los datos quedan en el volumen de Docker
+bash scripts/personal.sh restore <archivo.sql> [--apply]   # verifica en un stack temporal; --apply lo carga
+```
+
+En Windows, `scripts/windows/Busy Me.cmd` (cópialo a `C:\Claude\BusyMe\` o al Escritorio) hace
+todo con doble clic. El código OTP del login llega a http://127.0.0.1:44324 (Mailpit del stack
+personal). Desde el celular se entra por Tailscale (`tailscale serve`, solo tu tailnet).
+
+**Nunca** `supabase db reset` fuera del stack de desarrollo del repo: el stack personal tiene
+datos reales y recibe las migraciones con `supabase migration up` (lo hace `personal.sh up`).
+
 ## Pantallas (Fase 1a)
 
 - **Ahora**: Activas (cronómetro en vivo, Pausar/Finalizar/Pausar todas), Pendientes (vencidas →
@@ -117,5 +138,6 @@ en `America/Mexico_City`, tanto en la base de datos como en el cliente.
 
 - `docs/PRESET-expo-supabase.md`, `docs/MODULE-supabase-base.md`: lo que trae la plantilla.
 - `docs/android-local-build.md`: APK local con `eas build --local`.
+- `docs/uso-personal-local.md`: stack personal, respaldos, Tailscale y migración a la nube.
 - `docs/adr/`: decisiones.
 - `CLAUDE.md`: reglas para Claude Code en este repo.

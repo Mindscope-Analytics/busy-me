@@ -53,6 +53,27 @@ Agentes: `planner`, `db-guardian`, `test-engineer`, `security-auditor`, `indepen
   sí. El tiempo en paralelo se reparte en `v_time_allocated`.
 - `user_id` lo pone un trigger desde `auth.uid()`; el cliente no lo envía.
 
+## Stack personal (datos reales, Fase "uso personal en local")
+
+Hay **dos** stacks locales de Supabase y solo uno es tuyo:
+
+| | Desarrollo (repo) | Personal (datos reales) |
+|---|---|---|
+| Workdir | la raíz del repo | `~/.busyme-personal` (fuera del repo) |
+| `project_id` | `busy_me` | `busy-me-personal` |
+| Puertos | 5432x | **4432x** (API 44321, DB 44322, Mailpit 44324) |
+| Lo tocan | tests, e2e, `supabase db reset` | solo `scripts/personal.sh` (`up`, `down`, `backup`, `restore`, `status`, `app`) |
+
+- **Nunca** `supabase db reset`, `supabase stop --no-backup`, `docker rm`/`volume rm`, `truncate`,
+  `drop` ni `delete from` contra el stack personal (workdir `~/.busyme-personal`, `project_id`
+  con `personal`, puertos 4432x). `guard-bash.sh` lo bloquea; `scripts/lib/stack.sh` también.
+  Las migraciones nuevas llegan con `supabase migration up` desde `personal.sh up`, sin reset.
+- Los respaldos (`/mnt/c/Claude/BusyMe/backups/busyme-AAAAMMDD-HHMM.sql`) contienen datos reales:
+  no se leen, no se copian al repo ni a los MDs. La deny-list y el guard lo impiden.
+- Tests y e2e corren solo contra el stack de desarrollo (raíz del repo). Un stack temporal
+  (`$TMPDIR/busyme-*`, puertos 4532x/4632x) sí se puede destruir: lo hace `stack_destroy`.
+- Detalles y pasos de Tailscale: `docs/uso-personal-local.md` y ADR-0010.
+
 ## Reglas verificables (heredadas de la Factory)
 
 1. **Sin source maps en producción web.** `find dist -name "*.map" | wc -l` → 0.
@@ -81,4 +102,5 @@ Agentes: `planner`, `db-guardian`, `test-engineer`, `security-auditor`, `indepen
 - Decisiones no triviales → ADR en `docs/adr/`.
 - No leas `.env` (salvo `.env.example`) ni archivos de datos; la deny-list y `guard-bash.sh`
   lo bloquean (ver `.factory/` y ADR-0005 de la Factory).
-- Supabase solo local hasta la Fase 1b: no crees proyectos remotos.
+- Supabase solo local hasta la Fase 1b: no crees proyectos remotos. La migración a la nube
+  (`scripts/migrate-to-cloud.sh`) la ejecuta la persona cuando exista el proyecto.
