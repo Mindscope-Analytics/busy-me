@@ -1,6 +1,8 @@
 # ─── Dependencias y builds ───────────────────────────────────────────────────
 node_modules/
 dist/
+# Export web del uso personal (apunta al stack personal; se regenera con `pnpm personal`).
+dist-personal/
 build/
 web-build/
 .expo/
