@@ -131,9 +131,17 @@ check "ensure_node no hace nada si pnpm ya está en el PATH" 0 "$( (ensure_node)
 mkdir -p "$T/nvm" "$T/nvmbin" "$T/nopath"
 printf '#!/bin/sh\necho 12.0.0\n' > "$T/nvmbin/pnpm"; chmod +x "$T/nvmbin/pnpm"
 printf 'export PATH="%s:$PATH"\n' "$T/nvmbin" > "$T/nvm/nvm.sh"
-check "sin pnpm en PATH carga nvm desde NVM_DIR y lo encuentra" "0 12.0.0" "$( (PATH="$T/nopath" NVM_DIR="$T/nvm" ensure_node >/dev/null 2>&1; printf '%s %s' $? "$(pnpm -v 2>/dev/null)") )"
-check "sin pnpm ni nvm aborta con mensaje" 1 "$( (PATH="$T/nopath" NVM_DIR="$T/no-nvm" HOME="$T/no-home" ensure_node) >/dev/null 2>&1; echo $?)"
-check "ensure_node tolera set -u al cargar nvm.sh" 0 "$( (set -u; PATH="$T/nopath" NVM_DIR="$T/nvm" ensure_node) >/dev/null 2>&1; echo $?)"
+# En un proceso NUEVO y con entorno vacío: un subshell hereda la tabla hash de bash, así que un
+# `pnpm` ya ejecutado (p. ej. /usr/bin/pnpm en CI) seguiría resolviéndose aunque PATH no lo tenga.
+fresh_ensure_node() { # <PATH> <NVM_DIR> [opciones de set, p. ej. -u] → "exit pnpm_version"
+  env -i PATH="$1" NVM_DIR="$2" HOME="$T/no-home" /bin/bash -c '
+    set ${3:-+u}; . "$1/scripts/lib/stack.sh"
+    # die hace exit: se prueba primero en subshell; si pasa, se repite aquí para que el PATH de nvm quede cargado.
+    if (ensure_node) >/dev/null 2>&1; then ensure_node >/dev/null 2>&1; printf "0 %s" "$(pnpm -v 2>/dev/null)"; else printf "1 none"; fi' _ "$ROOT" "$2" "${3:-}"
+}
+check "sin pnpm en PATH carga nvm desde NVM_DIR y lo encuentra" "0 12.0.0" "$(fresh_ensure_node "$T/nopath" "$T/nvm")"
+check "sin pnpm ni nvm aborta con mensaje" "1 none" "$(fresh_ensure_node "$T/nopath" "$T/no-nvm")"
+check "ensure_node tolera set -u al cargar nvm.sh" "0 12.0.0" "$(fresh_ensure_node "$T/nopath" "$T/nvm" -u)"
 
 echo "Servidor web solo en loopback (P-016):"
 check "solo 127.0.0.1 → ok" 0 "$(loopback_only_listeners "127.0.0.1:8090"; echo $?)"
