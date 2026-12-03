@@ -57,7 +57,7 @@ stack** de Supabase fuera del repo (`~/.busyme-personal`, puertos 4432x) que los
 tocan. Todo pasa por `scripts/personal.sh`; detalle en `docs/uso-personal-local.md`.
 
 ```bash
-pnpm personal            # Docker → stack personal → respaldo → migraciones → web en http://localhost:8090
+pnpm personal            # Docker → stack personal → respaldo → migraciones → web en http://localhost:8090 (solo 127.0.0.1)
 pnpm personal:status     # estado, conteos por tabla, último respaldo
 pnpm personal:backup     # dump de solo datos a /mnt/c/Claude/BusyMe/backups (conserva 30)
 pnpm personal:down       # para el stack; los datos quedan en el volumen de Docker

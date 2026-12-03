@@ -20,7 +20,9 @@ Hyper-V (con WSL *mirrored*, un puerto reservado "no responde" aunque Docker lo 
 ## Arrancar (doble clic)
 
 `scripts/windows/Busy Me.cmd` → cópialo a `C:\Claude\BusyMe\` (ya hecho en la instalación
-inicial) o al Escritorio. Ejecuta en WSL `pnpm personal`, que hace, en orden:
+inicial) o al Escritorio. Ejecuta en WSL `bash scripts/personal.sh app` (= `pnpm personal`; el
+script carga nvm por su cuenta porque `wsl -e bash -lc` no lee `.bashrc` en shells no
+interactivos y `pnpm` no estaría en el PATH), que hace, en orden:
 
 1. Comprueba Docker; si Docker Desktop está en reposo lo reinicia (`docker.exe desktop restart`).
 2. Regenera `~/.busyme-personal/supabase/config.jsonc` y copia las migraciones del repo.
@@ -30,7 +32,14 @@ inicial) o al Escritorio. Ejecuta en WSL `pnpm personal`, que hace, en orden:
 5. `supabase migration up`: aplica las migraciones nuevas **sin reset**.
 6. Exporta la web (`expo export -p web --clear`) a `dist-personal/` apuntando al API del stack
    personal; omite el export si el commit, el árbol de trabajo y la URL no cambiaron.
-7. Sirve `dist-personal/` en **http://localhost:8090** (solo loopback, SPA) y abre el navegador.
+7. Sirve `dist-personal/` en **http://localhost:8090** ligado **solo a 127.0.0.1** (SPA) y lo
+   verifica con `ss` antes de abrir el navegador: si el puerto apareciera en `0.0.0.0`/`*`, el
+   script se detiene. La línea `Network: http://192.168.x.x:8090` que imprime `serve` es
+   informativa (la calcula de las interfaces de la PC, no del bind): desde otra máquina de la
+   LAN la conexión se rechaza. Comprobación manual: `ss -ltnp | grep 8090` → `127.0.0.1:8090`.
+8. Abre el navegador en la **URL principal**: la del tailnet
+   (`https://<tu-pc>.<tu-tailnet>.ts.net`) cuando la build apunta a él, también en la PC, para
+   que la sesión sea la misma en PC y celular; si Tailscale no responde, http://localhost:8090.
 
 La ventana negra es el servidor: ciérrala para parar la web; el stack sigue arriba hasta
 `pnpm personal:down` o hasta que Docker se detenga.
@@ -114,6 +123,12 @@ y vuelve a correr `pnpm personal`: la web se reexporta apuntando al API del tail
 build sirve a la PC y al celular, porque la PC también resuelve su nombre MagicDNS). Si esa URL
 no responde (Tailscale apagado, `serve` sin configurar), el script lo avisa y exporta con
 `127.0.0.1:44321` para que la PC siga funcionando.
+
+**La URL principal, también en la PC, es `https://<tu-pc>.<tu-tailnet>.ts.net`**: con Tailscale
+configurado, `Busy Me.cmd` abre esa URL (no `localhost:8090`), así el navegador de la PC y el del
+celular usan el mismo origen y la misma sesión. `http://localhost:8090` sigue sirviendo como
+respaldo cuando Tailscale no está. El nombre real de tu PC en el tailnet no va en este repo
+(público): está en `personal.env` y en el handoff HO-016.
 
 En el celular: instala Tailscale (Play Store), entra con la misma cuenta, abre
 `https://<tu-pc>.<tu-tailnet>.ts.net` en Chrome y usa **⋮ → Agregar a pantalla de inicio**.

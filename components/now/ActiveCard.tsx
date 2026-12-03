@@ -1,7 +1,7 @@
 import { Check, Pause } from 'lucide-react-native';
 import { memo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Button, Card, Dot, DueBadge, IconButton } from '@/components/ui';
+import { Button, Card, Dot, DueBadge, IconButton, PriorityFlag, priorityTextStyle } from '@/components/ui';
 import { displayedClockSeconds } from '@/lib/board';
 import { daysToDue, formatHms } from '@/lib/time';
 import type { Area, BoardTask, Requester, WorkType } from '@/lib/types';
@@ -22,15 +22,16 @@ export interface ActiveCardProps {
   onOpen: () => void;
 }
 
-/** Tarjeta de tarea activa con cronómetro en vivo (H:MM:SS). */
+/** Tarjeta de tarea activa con cronómetro en vivo (H:MM:SS). Meta: área · tipo de trabajo · solicitante; bandera si es prioridad Alta. */
 export const ActiveCard = memo(function ActiveCard({ task, now, area, requester, workType, variant, dark, onPause, onComplete, onOpen }: ActiveCardProps) {
   const clock = formatHms(displayedClockSeconds(task, now));
   const isDark = variant === 'hero' || (variant === 'grid' && dark);
-  const metaParts = [area?.name, requester?.name, variant === 'grid' && area?.track_by_type ? workType?.name : undefined].filter(Boolean);
+  // Tipo de trabajo junto al área, en todas las variantes (P-016); solo si el área desglosa por tipo.
+  const metaParts = [area?.name, area?.track_by_type ? workType?.name : undefined, requester?.name].filter(Boolean);
   const meta = (
     <View style={styles.meta}>
       {area ? <Dot color={isDark ? tintForDark(area.color) : area.color} /> : null}
-      <Text style={[styles.metaText, isDark && styles.metaTextDark]} numberOfLines={1}>
+      <Text style={[styles.metaText, isDark && styles.metaTextDark]} numberOfLines={1} testID="meta">
         {metaParts.join(' · ')}
       </Text>
     </View>
@@ -38,9 +39,12 @@ export const ActiveCard = memo(function ActiveCard({ task, now, area, requester,
   const title = (
     <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={task.title} testID="open-task" style={styles.titleBlock}>
       {meta}
-      <Text style={[styles.title, variant === 'grid' && styles.titleGrid, isDark && styles.titleDark]} numberOfLines={2}>
-        {task.title}
-      </Text>
+      <View style={styles.titleRow}>
+        <PriorityFlag priority={task.priority} onDark={isDark} size={13} />
+        <Text style={[styles.title, variant === 'grid' && styles.titleGrid, isDark && styles.titleDark, priorityTextStyle(task.priority, isDark)]} numberOfLines={2}>
+          {task.title}
+        </Text>
+      </View>
     </Pressable>
   );
 
@@ -93,8 +97,9 @@ const styles = StyleSheet.create({
   meta: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   metaText: { fontFamily: fonts.text, fontSize: 12, lineHeight: 16, color: colors.textSecondary, flexShrink: 1 },
   metaTextDark: { color: colors.onNavySecondary },
-  title: { fontFamily: fonts.textSemiBold, fontSize: 15, lineHeight: 20, color: colors.text, marginTop: 3 },
-  titleGrid: { fontSize: 16, lineHeight: 21, marginTop: 4 },
+  titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 3 },
+  title: { fontFamily: fonts.textSemiBold, fontSize: 15, lineHeight: 20, color: colors.text, flexShrink: 1 },
+  titleGrid: { fontSize: 16, lineHeight: 21 },
   titleDark: { color: colors.onNavy },
   clockCompact: { color: colors.tealDeep },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },

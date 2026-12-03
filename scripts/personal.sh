@@ -139,6 +139,7 @@ build_web() {
     if url_reachable "$BUSYME_API_PUBLIC_URL" "$ANON_KEY"; then api="$BUSYME_API_PUBLIC_URL"
     else warn "La URL pública $BUSYME_API_PUBLIC_URL no responde; la web usará $LOCAL_API_URL (solo esta PC). Revisa 'tailscale serve status' en Windows."; fi
   fi
+  WEB_API_URL="$api"
   local out="$REPO_ROOT/dist-personal" stamp
   stamp="$( { git -C "$REPO_ROOT" rev-parse HEAD; git -C "$REPO_ROOT" status --porcelain; printf '%s' "$api"; } | sha256sum | cut -c1-16)"
   if [ -f "$out/index.html" ] && [ "$(cat "$out/.busyme-stamp" 2>/dev/null)" = "$stamp" ]; then
@@ -153,15 +154,32 @@ build_web() {
   printf '%s' "$stamp" > "$out/.busyme-stamp"
 }
 
+# Sirve dist-personal/ ligado SOLO a 127.0.0.1 y lo verifica con `ss` antes de abrir el navegador.
+# La URL principal, también en la PC, es la del tailnet cuando la build apunta a él (misma sesión
+# en PC y celular); http://localhost:8090 queda como respaldo.
 do_app() {
+  ensure_node
   do_up
   build_web
-  log "Sirviendo Busy Me en $LOCAL_WEB_URL (Ctrl+C para parar; el stack sigue arriba)."
-  [ -n "${BUSYME_WEB_PUBLIC_URL:-}" ] && log "Desde el celular (Tailscale): $BUSYME_WEB_PUBLIC_URL"
-  if [ "${BUSYME_OPEN_BROWSER:-0}" = 1 ]; then
-    ( for _ in $(seq 1 40); do curl -sf -m 2 -o /dev/null "$LOCAL_WEB_URL" && { open_url_windows "$LOCAL_WEB_URL"; exit 0; }; sleep 0.5; done ) &
+  local open_url="$LOCAL_WEB_URL"
+  if [ -n "${BUSYME_WEB_PUBLIC_URL:-}" ] && [ -n "${BUSYME_API_PUBLIC_URL:-}" ] && [ "${WEB_API_URL:-}" = "$BUSYME_API_PUBLIC_URL" ]; then
+    open_url="$BUSYME_WEB_PUBLIC_URL"
   fi
-  cd "$REPO_ROOT" && exec pnpm exec serve dist-personal -l "tcp://127.0.0.1:$WEB_PORT" -s -n
+  log "Sirviendo Busy Me en $LOCAL_WEB_URL, solo en 127.0.0.1 (Ctrl+C para parar; el stack sigue arriba)."
+  [ "$open_url" != "$LOCAL_WEB_URL" ] && log "URL principal (PC y celular, por Tailscale): $open_url"
+  cd "$REPO_ROOT"
+  pnpm exec serve dist-personal -l "tcp://127.0.0.1:$WEB_PORT" -s -n &
+  local pid=$!
+  wait_http "$LOCAL_WEB_URL" || { kill "$pid" 2>/dev/null || true; die "El servidor web no respondió en $LOCAL_WEB_URL."; }
+  command -v ss >/dev/null 2>&1 || { kill "$pid" 2>/dev/null || true; die "Falta 'ss' (iproute2): no puedo verificar que $WEB_PORT escuche solo en 127.0.0.1."; }
+  local listeners; listeners="$(port_listeners "$WEB_PORT")"
+  if ! loopback_only_listeners "$listeners"; then
+    kill "$pid" 2>/dev/null || true
+    die "El puerto $WEB_PORT no escucha solo en 127.0.0.1 (ss: ${listeners:-nada}). No se sirve la web."
+  fi
+  log "Verificado con ss: $WEB_PORT escucha solo en 127.0.0.1. La línea 'Network: http://<ip>:$WEB_PORT' de serve es informativa, no un bind."
+  [ "${BUSYME_OPEN_BROWSER:-0}" = 1 ] && open_url_windows "$open_url"
+  wait "$pid"
 }
 
 load_personal_env

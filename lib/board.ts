@@ -1,15 +1,15 @@
 /**
  * Lógica pura del tablero "Ahora": agrupación, orden y avisos de cronómetro olvidado. Sin React
  * ni Supabase: se prueba con jest. Cada tarea cae en exactamente una sección (sin sugeridas que
- * dupliquen tarjetas, P-010).
+ * dupliquen tarjetas, P-010). El orden de las secciones abiertas es compareBoardOrder (P-016).
  */
 import type { BoardTask } from './types';
-import { businessHour, daysToDue, dueTone, secondsSince } from './time';
+import { businessHour, secondsSince } from './time';
 
 export interface BoardGroups {
-  /** started + cronómetro abierto, por active_since ascendente. */
+  /** started + cronómetro abierto. */
   active: BoardTask[];
-  /** started sin cronómetro: vencidas, luego ≤ 3 días, luego el resto. */
+  /** started sin cronómetro. */
   pending: BoardTask[];
   /** backlog. */
   backlog: BoardTask[];
@@ -17,34 +17,27 @@ export interface BoardGroups {
   done: BoardTask[];
 }
 
-const toneRank: Record<ReturnType<typeof dueTone>, number> = { overdue: 0, soon: 1, ok: 2, none: 3 };
-
-/** Orden de urgencia: semáforo, due_date asc (sin fecha al final), priority asc, created_at asc. */
-export function compareUrgency(now: Date) {
-  return (a: BoardTask, b: BoardTask): number => {
-    const da = daysToDue(a.due_date, now);
-    const db = daysToDue(b.due_date, now);
-    const ra = toneRank[dueTone(da)];
-    const rb = toneRank[dueTone(db)];
-    if (ra !== rb) return ra - rb;
-    if (a.due_date !== b.due_date) {
-      if (a.due_date === null) return 1;
-      if (b.due_date === null) return -1;
-      return a.due_date < b.due_date ? -1 : 1;
-    }
-    if (a.priority !== b.priority) return a.priority - b.priority;
-    return a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0;
-  };
+/**
+ * Orden por defecto de Activas, Pendientes y Por iniciar (P-016): prioridad (Alta primero) →
+ * vencimiento ascendente (vencidas y más próximas primero; sin fecha al final) → creación.
+ * due_date es YYYY-MM-DD, así que el orden lexicográfico es el cronológico. Es el mismo en
+ * celular y escritorio y no depende de `now`: el filtro de área se aplica antes, en groupTasks.
+ */
+export function compareBoardOrder(a: BoardTask, b: BoardTask): number {
+  if (a.priority !== b.priority) return a.priority - b.priority;
+  if (a.due_date !== b.due_date) {
+    if (a.due_date === null) return 1;
+    if (b.due_date === null) return -1;
+    return a.due_date < b.due_date ? -1 : 1;
+  }
+  return a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0;
 }
 
 export function groupTasks(tasks: BoardTask[], now: Date, areaId: string | null = null): BoardGroups {
   const visible = areaId ? tasks.filter((t) => t.area_id === areaId) : tasks;
-  const byUrgency = compareUrgency(now);
-  const active = visible
-    .filter((t) => t.status === 'started' && t.is_active)
-    .sort((a, b) => (a.active_since ?? '').localeCompare(b.active_since ?? ''));
-  const pending = visible.filter((t) => t.status === 'started' && !t.is_active).sort(byUrgency);
-  const backlog = visible.filter((t) => t.status === 'backlog').sort(byUrgency);
+  const active = visible.filter((t) => t.status === 'started' && t.is_active).sort(compareBoardOrder);
+  const pending = visible.filter((t) => t.status === 'started' && !t.is_active).sort(compareBoardOrder);
+  const backlog = visible.filter((t) => t.status === 'backlog').sort(compareBoardOrder);
   const done = visible
     .filter((t) => t.status === 'done')
     .sort((a, b) => (b.completed_at ?? '').localeCompare(a.completed_at ?? ''));

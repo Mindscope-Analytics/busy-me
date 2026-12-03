@@ -25,10 +25,14 @@ export default function NowScreen() {
 }
 
 function useLookups(board: NowBoard) {
+  const areaOf = (t: BoardTask) => board.byId.area.get(t.area_id);
   return {
-    areaOf: (t: BoardTask) => board.byId.area.get(t.area_id),
+    areaOf,
     requesterOf: (t: BoardTask) => (t.requester_id ? board.byId.requester.get(t.requester_id) : undefined),
-    workTypeOf: (t: BoardTask) => (t.work_type_id ? board.byId.workType.get(t.work_type_id) : undefined),
+    // El tipo de trabajo solo aplica a las áreas con desglose por tipo (P-016).
+    workTypeOf: (t: BoardTask) => (t.work_type_id && areaOf(t)?.track_by_type ? board.byId.workType.get(t.work_type_id) : undefined),
+    /** Escritorio: la columna "Tipo" existe si alguna área desglosa por tipo. */
+    withType: board.catalogs.areas.some((a) => a.track_by_type),
   };
 }
 
@@ -85,7 +89,7 @@ function NowMobile({ board }: { board: NowBoard }) {
             <>
               <ActiveCard task={first} now={now} area={areaOf(first)} requester={requesterOf(first)} workType={workTypeOf(first)} variant="hero" onPause={() => void board.pause(first)} onComplete={() => void board.complete(first)} onOpen={() => board.open(first)} />
               {rest.map((t) => (
-                <ActiveCard key={t.id} task={t} now={now} area={areaOf(t)} requester={requesterOf(t)} variant="compact" onPause={() => void board.pause(t)} onComplete={() => void board.complete(t)} onOpen={() => board.open(t)} />
+                <ActiveCard key={t.id} task={t} now={now} area={areaOf(t)} requester={requesterOf(t)} workType={workTypeOf(t)} variant="compact" onPause={() => void board.pause(t)} onComplete={() => void board.complete(t)} onOpen={() => board.open(t)} />
               ))}
             </>
           )}
@@ -95,13 +99,13 @@ function NowMobile({ board }: { board: NowBoard }) {
       <View style={styles.section}>
         <SectionHeader title="Pendientes" count={groups.pending.length} />
         <View testID="section-pending">
-          <PendingList tasks={groups.pending} now={now} areaOf={areaOf} requesterOf={requesterOf} onActivate={(t) => void board.activate(t)} onOpen={board.open} />
+          <PendingList tasks={groups.pending} now={now} areaOf={areaOf} requesterOf={requesterOf} workTypeOf={workTypeOf} onActivate={(t) => void board.activate(t)} onOpen={board.open} />
         </View>
       </View>
 
       <View style={styles.stack}>
         <BacklogToggle count={groups.backlog.length} expanded={showBacklog} onToggle={() => setShowBacklog((v) => !v)} />
-        <View testID="section-backlog">{showBacklog ? <BacklogRows tasks={groups.backlog} onStart={(t) => void board.start(t)} onOpen={board.open} /> : null}</View>
+        <View testID="section-backlog">{showBacklog ? <BacklogRows tasks={groups.backlog} workTypeOf={workTypeOf} onStart={(t) => void board.start(t)} onOpen={board.open} /> : null}</View>
       </View>
     </ScreenShell>
   );
@@ -109,7 +113,7 @@ function NowMobile({ board }: { board: NowBoard }) {
 
 function NowDesktop({ board }: { board: NowBoard }) {
   const { now, groups, todayTotal, todayByArea, loading } = board;
-  const { areaOf, requesterOf, workTypeOf } = useLookups(board);
+  const { areaOf, requesterOf, workTypeOf, withType } = useLookups(board);
 
   return (
     <ScreenShell testID="home">
@@ -154,13 +158,13 @@ function NowDesktop({ board }: { board: NowBoard }) {
         <View style={[styles.sectionDesktop, styles.colPending]}>
           <SectionHeader title="Pendientes" count={groups.pending.length} />
           <View testID="section-pending">
-            <PendingTable tasks={groups.pending} now={now} areaOf={areaOf} requesterOf={requesterOf} onActivate={(t) => void board.activate(t)} onOpen={board.open} />
+            <PendingTable tasks={groups.pending} now={now} areaOf={areaOf} requesterOf={requesterOf} workTypeOf={workTypeOf} withType={withType} onActivate={(t) => void board.activate(t)} onOpen={board.open} />
           </View>
         </View>
         <View style={[styles.sectionDesktop, styles.colBacklog]}>
           <SectionHeader title="Por iniciar" count={groups.backlog.length} />
           <View testID="section-backlog">
-            <BacklogRows tasks={groups.backlog} onStart={(t) => void board.start(t)} onOpen={board.open} />
+            <BacklogRows tasks={groups.backlog} workTypeOf={workTypeOf} onStart={(t) => void board.start(t)} onOpen={board.open} />
           </View>
         </View>
       </View>
@@ -203,7 +207,7 @@ const styles = StyleSheet.create({
   stack: { gap: 8 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   columns: { flexDirection: 'row', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' },
-  colPending: { flexGrow: 2, flexBasis: 480, minWidth: 0 },
+  colPending: { flexGrow: 3, flexBasis: 560, minWidth: 0 }, // más base y 3:1 frente a Por iniciar: la tabla ganó la columna Tipo (P-016)
   colBacklog: { flexGrow: 1, flexBasis: 260, minWidth: 0 },
   firstUse: { gap: 10 },
   firstUseButton: { alignSelf: 'flex-start' },
