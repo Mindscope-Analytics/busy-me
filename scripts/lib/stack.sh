@@ -331,6 +331,25 @@ transform_dump_for_cloud() {
   } > "$out"
 }
 
+# ── URLs de conexión ──────────────────────────────────────────────────────────
+# url_password_decode <texto percent-encoded> → texto plano. Solo decodifica %XX válidos; una
+# barra invertida literal se conserva (no se interpreta como escape).
+url_password_decode() {
+  local esc; esc="$(printf '%s' "$1" | sed -E 's/\\/\\\\/g; s/%([0-9A-Fa-f]{2})/\\x\1/g')"
+  printf '%b' "$esc"
+}
+# url_strip_password <postgresql://user:pass@host/db> → postgresql://user@host/db
+url_strip_password() {
+  local rest="${1#*://}" scheme="${1%%://*}"
+  local userinfo="${rest%%@*}" hostpart="${rest#*@}"
+  [ "$userinfo" = "$rest" ] && { printf '%s' "$1"; return; }
+  printf '%s://%s@%s' "$scheme" "${userinfo%%:*}" "$hostpart"
+}
+# pgpass_escape <contraseña> → con ':' y '\' escapados para ~/.pgpass
+pgpass_escape() { local p="$1"; p="${p//\\/\\\\}"; p="${p//:/\\:}"; printf '%s' "$p"; }
+# is_email <texto> → 0 si tiene forma de correo simple (sin comillas, espacios ni ';')
+is_email() { [[ "$1" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; }
+
 # ── Utilidades Windows (WSL) ──────────────────────────────────────────────────
 open_url_windows() { # <url>
   [ -x "$WIN_CMD_EXE" ] && "$WIN_CMD_EXE" /c start "" "$1" >/dev/null 2>&1 || true

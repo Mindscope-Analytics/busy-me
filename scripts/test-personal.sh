@@ -98,6 +98,17 @@ check "cloud: perfil se reemplaza" 1 "$(grep -c "^delete from public.profiles wh
 check "cloud: conteos de public se conservan" "public.profiles 1 public.areas 2 public.tasks 1" "$(dump_counts "$T/cloud.sql" | tr '\n' ' ' | sed 's/ $//')"
 check "transform rechaza uuid inválido" 1 "$( (transform_dump_for_cloud "$T/dump.sql" "$T/x.sql" "$OLD" "no-es-uuid") >/dev/null 2>&1; echo $?)"
 
+echo "URLs de conexión:"
+check "decode %40 y %3A" 'p@ss:w' "$(url_password_decode 'p%40ss%3Aw')"
+check "decode conserva % literal y barra invertida" '100%\n' "$(url_password_decode '100%\n')"
+check "decode %25 → %" 'a%b' "$(url_password_decode 'a%25b')"
+check "strip password" 'postgresql://postgres@db.ref.supabase.co:5432/postgres?sslmode=require' "$(url_strip_password 'postgresql://postgres:s3cr%40t@db.ref.supabase.co:5432/postgres?sslmode=require')"
+check "strip sin credenciales no cambia" 'postgresql://host/db' "$(url_strip_password 'postgresql://host/db')"
+check "pgpass_escape (: → \\: y \\ → \\\\)" 'a\:b\\\\c' "$(pgpass_escape 'a:b\\c')"
+check "is_email acepta" 0 "$(is_email 'owner.name+tag@example.com'; echo $?)"
+check "is_email rechaza comilla" 1 "$(is_email "o'x@example.com"; echo $?)"
+check "is_email rechaza espacio" 1 "$(is_email 'o x@example.com'; echo $?)"
+
 echo "Config generada:"
 stack_write_config "$T/wd" busy-me-personal 443 http://localhost:8090 "http://127.0.0.1:8090,https://pc.tailnet.ts.net"
 strip() { sed -E 's#^\s*//.*$##' "$1" | sed -E 's#([,{[ ])//.*$#\1#'; }

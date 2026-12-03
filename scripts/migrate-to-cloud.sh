@@ -30,6 +30,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 : "${OWNER_EMAIL:?Falta OWNER_EMAIL}"
+is_email "$OWNER_EMAIL" || die "OWNER_EMAIL no tiene forma de correo (sin comillas ni espacios): '$OWNER_EMAIL'"
 : "${CLOUD_DB_URL:?Falta CLOUD_DB_URL}"
 case "$CLOUD_DB_URL" in
   *127.0.0.1:4432*|*localhost:4432*) die "CLOUD_DB_URL apunta al stack personal, no a la nube." ;;
@@ -42,12 +43,11 @@ docker inspect -f '{{.State.Running}}' "$PSQL_CONTAINER" 2>/dev/null | grep -q t
 [ -n "$PSQL_CONTAINER" ] || die "No hay ningún contenedor supabase_db_* arriba para correr psql (bash scripts/personal.sh up)."
 # La contraseña NO viaja en argv ni se imprime: se separa de la URL y se entrega a psql por un
 # archivo .pgpass dentro del contenedor (escrito por stdin, borrado al salir).
-rest="${CLOUD_DB_URL#*://}"; userinfo="${rest%%@*}"; hostpart="${rest#*@}"
-[ "$userinfo" != "$rest" ] || die "CLOUD_DB_URL debe incluir usuario y contraseña: postgresql://usuario:contraseña@host:puerto/base"
-CLOUD_DB_USER="${userinfo%%:*}"; pw="${userinfo#*:}"; [ "$pw" = "$userinfo" ] && pw=""
-pw="$(printf '%b' "${pw//%/\\x}")"                 # percent-decoding
-pw="${pw//\\/\\\\}"; pw="${pw//:/\\:}"            # escapes de .pgpass
-CLOUD_DB_SAFE_URL="postgresql://${CLOUD_DB_USER}@${hostpart}"
+rest="${CLOUD_DB_URL#*://}"; userinfo="${rest%%@*}"
+[ "$userinfo" != "$rest" ] && [ "${userinfo#*:}" != "$userinfo" ] || die "CLOUD_DB_URL debe incluir usuario y contraseña: postgresql://usuario:contraseña@host:puerto/base"
+CLOUD_DB_USER="${userinfo%%:*}"
+pw="$(pgpass_escape "$(url_password_decode "${userinfo#*:}")")"
+CLOUD_DB_SAFE_URL="$(url_strip_password "$CLOUD_DB_URL")"
 PGPASS_IN_CONTAINER="/tmp/busyme-migrate-$$.pgpass"
 printf '*:*:*:%s:%s\n' "$CLOUD_DB_USER" "$pw" \
   | docker exec -i "$PSQL_CONTAINER" sh -c "umask 077; cat > '$PGPASS_IN_CONTAINER'"
