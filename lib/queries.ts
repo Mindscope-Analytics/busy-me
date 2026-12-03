@@ -57,9 +57,25 @@ export async function fetchTodayAllocated(day: string): Promise<TodayRow[]> {
   return unwrap(await supabase.from('v_time_allocated').select('task_id,allocated_seconds').eq('day', ymdSchema.parse(day)));
 }
 
-/** Tiempo repartido por tarea y día dentro de un rango (reporte de Completadas, P-017). */
+/** Tamaño de página al leer el reparto: PostgREST corta en silencio en `max_rows` (1000, supabase/config.jsonc). */
+export const ALLOCATED_PAGE = 1000;
+
+/**
+ * Tiempo repartido por tarea y día dentro de un rango (reporte de Completadas, P-017). Una fila
+ * por tramo y día: un trimestre cargado supera las 1000 filas, así que se pagina con orden
+ * estable (día, tramo) hasta recibir una página corta.
+ */
 export async function fetchAllocatedRange(from: string, to: string): Promise<AllocRow[]> {
-  return unwrap(await supabase.from('v_time_allocated').select('task_id,day,allocated_seconds').gte('day', ymdSchema.parse(from)).lte('day', ymdSchema.parse(to)));
+  const f = ymdSchema.parse(from);
+  const t = ymdSchema.parse(to);
+  const all: AllocRow[] = [];
+  for (let offset = 0; ; offset += ALLOCATED_PAGE) {
+    const page = unwrap(
+      await supabase.from('v_time_allocated').select('task_id,day,allocated_seconds').gte('day', f).lte('day', t).order('day').order('time_entry_id').range(offset, offset + ALLOCATED_PAGE - 1),
+    ) as AllocRow[];
+    all.push(...page);
+    if (page.length < ALLOCATED_PAGE) return all;
+  }
 }
 
 export interface UserSettings {

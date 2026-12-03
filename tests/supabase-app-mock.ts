@@ -113,7 +113,7 @@ export function createAppSupabaseMock(opts: AppMockOptions) {
       then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
         Promise.resolve({ data: rows[table] ?? [], error: null }).then(resolve, reject),
     };
-    for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'is', 'gte', 'lte', 'order', 'limit', 'single']) {
+    for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'is', 'gte', 'lte', 'order', 'limit', 'range', 'single']) {
       b[m] = (...args: unknown[]) => {
         call.methods.push(m);
         call.args.push(args);
