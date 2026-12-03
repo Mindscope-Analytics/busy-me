@@ -20,12 +20,19 @@ export interface TaskCardProps {
   onDelete?: () => void;
 }
 
-/** Tarjeta genérica de tarea (Completadas): título, punto de área, meta, vencimiento y tiempo. */
+/** Estado legible: 'completada el 5 dic' o, para una tarea sin cerrar (búsqueda, reporte), 'abierta' / 'activa' / 'por iniciar'. */
+export function taskStateLabel(task: BoardTask): string {
+  if (task.status === 'done') return task.completed_at ? `completada el ${formatShortDate(toBusinessDate(new Date(task.completed_at)))}` : 'completada';
+  if (task.status === 'backlog') return 'por iniciar';
+  if (task.status === 'cancelled') return 'cancelada';
+  return task.is_active ? 'activa' : 'abierta';
+}
+
+/** Tarjeta genérica de tarea (Completadas y búsqueda): título, punto de área, meta, estado y tiempo. */
 export const TaskCard = memo(function TaskCard({ task, now, area, requester, workType, actions, onOpen, onDelete }: TaskCardProps) {
   const days = daysToDue(task.due_date, now);
   const clock = displayedClockSeconds(task, now);
-  const done = task.status === 'done' && task.completed_at ? `completada el ${formatShortDate(toBusinessDate(new Date(task.completed_at)))}` : undefined;
-  const meta = [area?.name, requester?.name, area?.track_by_type ? workType?.name : undefined, done].filter(Boolean).join(' · ');
+  const meta = [area?.name, requester?.name, area?.track_by_type ? workType?.name : undefined, taskStateLabel(task)].filter(Boolean).join(' · ');
 
   return (
     <Card padding={0} style={styles.card} testID={`task-${task.id}`} accessibilityLabel={task.title}>

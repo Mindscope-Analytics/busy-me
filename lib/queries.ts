@@ -154,6 +154,7 @@ export function errorMessage(e: unknown): string {
     if (/completed_at: cannot be before started_at/.test(e.message)) return 'El término no puede ser anterior al inicio.';
     if (/entries: at least one entry/.test(e.message)) return 'Agrega al menos un tramo.';
     if (/has no times to update|cannot take completed_at/.test(e.message)) return 'Esa tarea no admite ese cambio de fechas.';
+    if (/completed_at: not allowed when the task stays open/.test(e.message)) return 'Una tarea que sigue abierta no lleva fecha de término.';
     if (/solo se (crea|modifica) con/.test(e.message)) return 'Pausa el cronómetro antes de editar ese tramo.';
     return e.message;
   }
@@ -248,14 +249,18 @@ const closedEntrySchema = z
   .object({ started_at: isoDate, ended_at: isoDate, note: z.string().trim().max(500).nullable() })
   .refine((e) => new Date(e.ended_at) > new Date(e.started_at), { message: 'El fin debe ser posterior al inicio.' });
 
-export const pastTaskSchema = newTaskSchema.extend({
-  entries: z.array(closedEntrySchema).min(1, 'Agrega al menos un tramo.'),
-  /** ISO; null = fin del último tramo. */
-  completed_at: isoDate.nullable(),
-});
+export const pastTaskSchema = newTaskSchema
+  .extend({
+    entries: z.array(closedEntrySchema).min(1, 'Agrega al menos un tramo.'),
+    /** ISO; null = fin del último tramo. */
+    completed_at: isoDate.nullable(),
+    /** true: queda en Pendientes (started, sin cronómetro) con sus tramos (P-017). */
+    leave_open: z.boolean().default(false),
+  })
+  .refine((t) => !t.leave_open || t.completed_at === null, { message: 'Una tarea que sigue abierta no lleva fecha de término.' });
 export type PastTask = z.infer<typeof pastTaskSchema>;
 
-/** Registra una tarea ya hecha con sus tramos (register_past_task valida de nuevo en la base). */
+/** Registra una tarea con sus tramos pasados: en Completadas o, con leave_open, en Pendientes (register_past_task valida de nuevo en la base). */
 export async function registerPastTask(input: z.input<typeof pastTaskSchema>): Promise<{ id: string }> {
   const t = pastTaskSchema.parse(input);
   const row = unwrap(
@@ -270,6 +275,7 @@ export async function registerPastTask(input: z.input<typeof pastTaskSchema>): P
       p_priority: t.priority,
       p_notes: t.notes,
       p_due_date: t.due_date,
+      p_leave_open: t.leave_open,
     })
   ) as { id: string };
   return { id: row.id };

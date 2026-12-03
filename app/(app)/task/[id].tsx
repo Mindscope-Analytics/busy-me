@@ -9,7 +9,7 @@ import { useBoard } from '@/hooks/useBoard';
 import { useNow } from '@/hooks/useNow';
 import { displayedClockSeconds } from '@/lib/board';
 import { confirmAsync } from '@/lib/confirm';
-import { defaultEntry, entryFromIso, entryToIso, momentToDate, validatePastWork, validateTaskTimes, type DraftEntry, type DraftMoment } from '@/lib/pastWork';
+import { defaultEntry, entryFromIso, entrySeconds, entryToIso, longEntryQuestion, momentToDate, validatePastWork, validateTaskTimes, type DraftEntry, type DraftMoment } from '@/lib/pastWork';
 import * as q from '@/lib/queries';
 import { deleteTaskMessage } from '@/lib/taskText';
 import { formatBusinessDateTime, formatBusinessTime, formatHm, formatHms, secondsSince, toBusinessDate } from '@/lib/time';
@@ -234,14 +234,16 @@ function EntryRow({
     setDraft(entryFromIso(entry.started_at, entry.ended_at ?? entry.started_at, entry.note));
   }, [entry]);
   const seconds = open ? secondsSince(entry.started_at, now) : (entry.duration_seconds ?? 0);
-  const iso = entryToIso(draft);
-  const draftSeconds = iso ? (new Date(iso.ended_at).getTime() - new Date(iso.started_at).getTime()) / 1000 : 0;
+  const draftSeconds = entrySeconds(draft);
 
   async function save() {
     const problem = validatePastWork([draft], null, now);
     if (problem) return setErr(problem);
     const r = entryToIso(draft);
     if (!r) return setErr('Revisa la fecha y las horas del tramo.');
+    // Misma guarda que el formulario "Ya la hice" (P-017): más de 12 h pide confirmación.
+    const question = longEntryQuestion([draft]);
+    if (question && !(await confirmAsync('Tramo muy largo', question, 'Sí, guardar'))) return;
     setErr('');
     await onSave(r);
   }
@@ -278,6 +280,8 @@ function ManualEntry({ now, onAdd }: { now: Date; onAdd: (started_at: string, en
     if (problem) return setErr(problem);
     const r = entryToIso(draft);
     if (!r) return setErr('Revisa la fecha y las horas del tramo.');
+    const question = longEntryQuestion([draft]);
+    if (question && !(await confirmAsync('Tramo muy largo', question, 'Sí, guardar'))) return;
     setErr('');
     if (await onAdd(r.started_at, r.ended_at, r.note)) setDraft(null);
   }

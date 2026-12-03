@@ -6,7 +6,8 @@ import { TimeRangeFields } from '@/components/TimeRangeFields';
 import { AreaChip, Button, Card, DatePicker, FieldLabel, IconButton, Input, SegmentedControl, Select, SettingRow, SheetFrame, Switch, TimePicker } from '@/components/ui';
 import { useBoard } from '@/hooks/useBoard';
 import { useNow } from '@/hooks/useNow';
-import { defaultEntry, entryToIso, lastEndMoment, momentToDate, nextEntry, totalSeconds, validatePastWork, type DraftEntry, type DraftMoment } from '@/lib/pastWork';
+import { confirmAsync } from '@/lib/confirm';
+import { defaultEntry, entrySeconds, entryToIso, lastEndMoment, longEntryQuestion, momentToDate, nextEntry, totalSeconds, validatePastWork, type DraftEntry, type DraftMoment } from '@/lib/pastWork';
 import * as q from '@/lib/queries';
 import { addDays, formatHm, nextFriday, toBusinessDate } from '@/lib/time';
 import type { Priority } from '@/lib/types';
@@ -27,7 +28,9 @@ const MODES = [
  * Alta de tarea en una hoja (inferior en celular, diálogo en escritorio). "Por hacer": nace en
  * "Por iniciar"; con el interruptor pasa a Pendientes sin cronómetro (P-010). "Ya la hice"
  * (P-013): uno o más tramos pasados y fecha de término; queda en Completadas vía
- * register_past_task. Fechas y horas con pickers, siempre en America/Mexico_City.
+ * register_past_task, o con "Sigue abierta" (P-017) en Pendientes con su tiempo acumulado.
+ * Un tramo de más de 12 h pide confirmación. Fechas y horas con pickers, siempre en
+ * America/Mexico_City.
  */
 export default function NewTaskScreen() {
   const { catalogs, refresh, setNotice } = useBoard();
@@ -42,6 +45,7 @@ export default function NewTaskScreen() {
   const [due, setDue] = useState<string | null>(null);
   const [priority, setPriority] = useState<Priority>(2);
   const [startNow, setStartNow] = useState(false);
+  const [leaveOpen, setLeaveOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [newArea, setNewArea] = useState<{ name: string; color: string; track: boolean } | null>(null);
@@ -109,11 +113,13 @@ export default function NewTaskScreen() {
       notes: null,
     };
     if (mode === 'done') {
-      const problem = validatePastWork(entries, completedShown, new Date());
+      const problem = validatePastWork(entries, leaveOpen ? null : completedShown, new Date());
       if (problem) return setError(problem);
+      const question = longEntryQuestion(entries);
+      if (question && !(await confirmAsync('Tramo muy largo', question, 'Sí, guardar'))) return;
       const iso = entries.map(entryToIso).filter((e): e is NonNullable<typeof e> => e !== null);
-      const completedAt = momentToDate(completedShown)?.toISOString() ?? null;
-      const created = await run(() => q.registerPastTask({ ...base, entries: iso, completed_at: completedAt }));
+      const completedAt = leaveOpen ? null : (momentToDate(completedShown)?.toISOString() ?? null);
+      const created = await run(() => q.registerPastTask({ ...base, entries: iso, completed_at: completedAt, leave_open: leaveOpen }));
       if (created) router.back();
       return;
     }
@@ -132,7 +138,7 @@ export default function NewTaskScreen() {
   const dueIsQuick = quick.some((d) => d.value === due);
   const toggleDue = (v: string) => setDue((cur) => (cur === v ? null : v));
   const total = totalSeconds(entries);
-  const saveLabel = busy ? 'Guardando…' : mode === 'done' ? 'Guardar en Completadas' : startNow ? 'Guardar e iniciar' : 'Guardar en Por iniciar';
+  const saveLabel = busy ? 'Guardando…' : mode === 'done' ? (leaveOpen ? 'Guardar y dejar abierta' : 'Guardar en Completadas') : startNow ? 'Guardar e iniciar' : 'Guardar en Por iniciar';
 
   return (
     <View style={styles.backdrop}>
@@ -200,10 +206,7 @@ export default function NewTaskScreen() {
                 <TimeRangeFields
                   value={e}
                   maxDate={today}
-                  seconds={(() => {
-                    const r = entryToIso(e);
-                    return r ? Math.max(0, (new Date(r.ended_at).getTime() - new Date(r.started_at).getTime()) / 1000) : 0;
-                  })()}
+                  seconds={entrySeconds(e)}
                   onChange={(next) => setEntries((cur) => cur.map((x, j) => (j === i ? next : x)))}
                   onRemove={entries.length > 1 ? () => setEntries((cur) => cur.filter((_, j) => j !== i)) : undefined}
                   testID={`entry-${i}`}
@@ -216,11 +219,16 @@ export default function NewTaskScreen() {
                 Total {formatHm(total)}
               </Text>
             </View>
-            <FieldLabel>Fecha de término</FieldLabel>
-            <View style={styles.wrap}>
-              <DatePicker label="Fecha de término" value={completedShown.date} onChange={(d) => setCompleted({ ...completedShown, date: d ?? completedShown.date })} max={today} variant="field" testID="completed-date" />
-              <TimePicker label="Hora de término" value={completedShown.time} onChange={(t) => setCompleted({ ...completedShown, time: t })} testID="completed-time" />
-            </View>
+            <SettingRow title="Sigue abierta" description="Queda en Pendientes con este tiempo, lista para Activar." nativeID="leave-open-label" control={<Switch value={leaveOpen} onValueChange={setLeaveOpen} label="Sigue abierta" testID="leave-open" />} />
+            {!leaveOpen ? (
+              <>
+                <FieldLabel>Fecha de término</FieldLabel>
+                <View style={styles.wrap}>
+                  <DatePicker label="Fecha de término" value={completedShown.date} onChange={(d) => setCompleted({ ...completedShown, date: d ?? completedShown.date })} max={today} variant="field" testID="completed-date" />
+                  <TimePicker label="Hora de término" value={completedShown.time} onChange={(t) => setCompleted({ ...completedShown, time: t })} testID="completed-time" />
+                </View>
+              </>
+            ) : null}
           </View>
         ) : null}
 

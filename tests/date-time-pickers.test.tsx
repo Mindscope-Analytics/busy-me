@@ -104,4 +104,28 @@ describe('TimeRangeFields', () => {
     fireEvent.press(screen.getByTestId('r-same-day'));
     expect(onChange).toHaveBeenLastCalledWith({ ...value, endDate: undefined });
   });
+  it('P-017: al cambiar la fecha de inicio, el fin la sigue (mismo día sin fecha de fin; otro día conserva los días)', () => {
+    const onChange = jest.fn();
+    const sameDay = { date: '2026-10-02', start: '11:50', end: '12:50' };
+    render(<TimeRangeFields value={sameDay} onChange={onChange} maxDate="2026-12-03" testID="r" />);
+    expect(screen.queryByTestId('r-end-date')).toBeNull();
+    fireEvent.press(screen.getByTestId('r-date'));
+    fireEvent.press(screen.getByTestId('r-date-calendar-day-2026-10-01'));
+    expect(onChange).toHaveBeenLastCalledWith({ ...sameDay, date: '2026-10-01' });
+
+    // Caso reportado: 2 oct con "Termina otro día" (3 oct); corregir la fecha a 1 oct dejaba 49 h.
+    const nextDay = { ...sameDay, endDate: '2026-10-03' };
+    screen.rerender(<TimeRangeFields value={nextDay} onChange={onChange} maxDate="2026-12-03" testID="r" />);
+    fireEvent.press(screen.getByTestId('r-date'));
+    fireEvent.press(screen.getByTestId('r-date-calendar-day-2026-10-01'));
+    expect(onChange).toHaveBeenLastCalledWith({ ...nextDay, date: '2026-10-01', endDate: '2026-10-02' });
+  });
+  it('P-017: un tramo de más de 12 h muestra el aviso junto a la duración', () => {
+    const long = { date: '2026-10-01', start: '11:50', end: '12:50', endDate: '2026-10-03' };
+    render(<TimeRangeFields value={long} onChange={jest.fn()} maxDate="2026-12-03" seconds={49 * 3600} testID="r" />);
+    expect(screen.getByTestId('r-duration')).toHaveTextContent('49h 00m');
+    expect(screen.getByTestId('r-long')).toHaveTextContent('Más de 12 h seguidas: revisa la fecha de fin.');
+    screen.rerender(<TimeRangeFields value={{ ...long, endDate: undefined }} onChange={jest.fn()} maxDate="2026-12-03" seconds={3600} testID="r" />);
+    expect(screen.queryByTestId('r-long')).toBeNull();
+  });
 });

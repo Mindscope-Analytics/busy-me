@@ -1,7 +1,7 @@
 import { X } from 'lucide-react-native';
 import { StyleSheet, Text, View } from 'react-native';
 import { Button, DatePicker, IconButton, Input, TimePicker } from '@/components/ui';
-import type { DraftEntry } from '@/lib/pastWork';
+import { isLongEntry, withStartDate, type DraftEntry } from '@/lib/pastWork';
 import { addDays, formatHm } from '@/lib/time';
 import { colors, fonts } from '@/theme/tokens';
 
@@ -20,15 +20,18 @@ export interface TimeRangeFieldsProps {
 
 /**
  * Un tramo con pickers (P-013): fecha + hora de inicio + hora de fin, todo en America/Mexico_City.
- * "Termina otro día" añade la fecha de fin (tramo nocturno, p. ej. 23:00 → 01:00); también aparece
- * al editar un tramo guardado que cruza la medianoche.
+ * Por defecto el tramo termina el mismo día y "Termina el día" está oculto; "Termina otro día" lo
+ * muestra (tramo nocturno, p. ej. 23:00 → 01:00) y "Mismo día" lo quita. También aparece al editar
+ * un tramo guardado que cruza la medianoche. Cambiar la fecha de inicio mueve el fin con ella
+ * (withStartDate, P-017). Un tramo de más de 12 h lleva aviso junto a la duración.
  */
 export function TimeRangeFields({ value, onChange, maxDate, seconds, onRemove, withNote, testID }: TimeRangeFieldsProps) {
+  const long = isLongEntry(value);
   return (
     <View style={styles.block} testID={testID}>
       <View style={styles.row}>
         <View style={styles.date}>
-          <DatePicker label="Fecha" value={value.date} onChange={(d) => onChange({ ...value, date: d ?? value.date })} max={maxDate} variant="field" testID={`${testID}-date`} />
+          <DatePicker label="Fecha" value={value.date} onChange={(d) => onChange(d ? withStartDate(value, d) : value)} max={maxDate} variant="field" testID={`${testID}-date`} />
         </View>
         <View style={styles.time}>
           <Text style={styles.label}>Inicio</Text>
@@ -56,6 +59,11 @@ export function TimeRangeFields({ value, onChange, maxDate, seconds, onRemove, w
           {seconds > 0 ? formatHm(seconds) : 'Revisa las horas'}
         </Text>
       ) : null}
+      {long ? (
+        <Text style={styles.warn} accessibilityRole="alert" testID={`${testID}-long`}>
+          Más de 12 h seguidas: revisa la fecha de fin.
+        </Text>
+      ) : null}
     </View>
   );
 }
@@ -70,4 +78,5 @@ const styles = StyleSheet.create({
   remove: { marginBottom: 4 },
   selfStart: { alignSelf: 'flex-start' },
   duration: { fontFamily: fonts.mono, fontSize: 13, color: colors.textSecondary },
+  warn: { fontFamily: fonts.textMedium, fontSize: 13, color: colors.overdue },
 });

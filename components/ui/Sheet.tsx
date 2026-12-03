@@ -55,10 +55,14 @@ export interface SheetProps extends SheetFrameProps {
   visible: boolean;
 }
 
-/** Hoja modal: inferior en celular, diálogo centrado en escritorio. */
+/**
+ * Hoja modal: inferior en celular, diálogo centrado en escritorio. Sin animación: en web el fundido
+ * de salida del Modal dura 250 ms con pointer-events none, y un segundo toque en ese lapso caía
+ * en el formulario de abajo (P-017).
+ */
 export function Sheet({ visible, ...rest }: SheetProps) {
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={rest.onClose}>
+    <Modal visible={visible} transparent animationType="none" onRequestClose={rest.onClose}>
       <View style={styles.scrim}>
         <SheetFrame {...rest} />
       </View>
