@@ -8,6 +8,7 @@ export type { DatePickerProps } from './DatePicker';
 export type { ButtonProps, ButtonSize, ButtonVariant } from './Button';
 export { DueBadge } from './DueBadge';
 export { IconButton } from './IconButton';
+export { PriorityFlag, priorityTextStyle } from './PriorityFlag';
 export { SegmentedControl } from './SegmentedControl';
 export type { SegmentOption } from './SegmentedControl';
 export { Select } from './Select';

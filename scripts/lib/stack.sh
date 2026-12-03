@@ -83,6 +83,51 @@ ensure_docker() {
   die "Docker sigue sin responder. Abre Docker Desktop en Windows y vuelve a intentar."
 }
 
+# ── Node / pnpm ───────────────────────────────────────────────────────────────
+# `Busy Me.cmd` entra por `wsl -e bash -lc`: en un shell no interactivo .bashrc retorna antes de
+# cargar nvm y `pnpm` no está en el PATH (P-016). Si falta, carga nvm (NVM_DIR o ~/.nvm) con su
+# versión por defecto; si aun así no hay pnpm, aborta con instrucciones. No depende de .bashrc.
+ensure_node() {
+  command -v pnpm >/dev/null 2>&1 && return 0
+  local nvm_dir="${NVM_DIR:-$HOME/.nvm}" had_u=0
+  if [ -s "$nvm_dir/nvm.sh" ]; then
+    export NVM_DIR="$nvm_dir"
+    case $- in *u*) had_u=1 ;; esac
+    set +u # nvm.sh no es seguro con `set -u`
+    # shellcheck disable=SC1091
+    . "$nvm_dir/nvm.sh" >/dev/null 2>&1 || true
+    [ "$had_u" = 1 ] && set -u
+  fi
+  command -v pnpm >/dev/null 2>&1 && return 0
+  die "No encuentro 'pnpm' en el PATH (ni cargando nvm desde $nvm_dir). Instala Node 22 con nvm y pnpm, o ejecuta desde una terminal donde 'pnpm -v' funcione."
+}
+
+# ── Servidor web local ────────────────────────────────────────────────────────
+# loopback_only_listeners <líneas "addr:puerto"> → 0 si hay al menos una y todas son loopback
+# (127.0.0.1 o [::1]). `serve` imprime "Network: http://<ip LAN>:<puerto>" aunque esté ligado a
+# 127.0.0.1 (lo calcula de las interfaces, no del bind): la verdad se comprueba con `ss`.
+loopback_only_listeners() {
+  local lines="$1"
+  [ -n "$lines" ] || return 1
+  if printf '%s\n' "$lines" | grep -qvE '^(127\.0\.0\.1|\[::1\]):[0-9]+$'; then return 1; fi
+  return 0
+}
+# port_listeners <puerto> → direcciones locales "addr:puerto" que escuchan TCP en ese puerto.
+port_listeners() {
+  local port="$1"
+  command -v ss >/dev/null 2>&1 || return 0
+  ss -Hltn 2>/dev/null | awk -v p=":$port" '{ n = length(p); if (substr($4, length($4) - n + 1) == p) print $4 }'
+}
+# wait_http <url> [intentos] → 0 cuando la URL responde (0.5 s entre intentos).
+wait_http() {
+  local url="$1" tries="${2:-40}" i
+  for i in $(seq 1 "$tries"); do
+    curl -sf -m 2 -o /dev/null "$url" && return 0
+    sleep 0.5
+  done
+  return 1
+}
+
 # ── Workdir de un stack ───────────────────────────────────────────────────────
 # stack_write_config <workdir> <project_id> <base> <site_url> [redirect_urls separadas por coma]
 stack_write_config() {

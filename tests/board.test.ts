@@ -1,4 +1,5 @@
 import {
+  compareBoardOrder,
   displayedClockSeconds,
   forgottenCutoff,
   forgottenTimers,
@@ -39,7 +40,7 @@ function task(partial: Partial<BoardTask> & { id: string }): BoardTask {
 describe('groupTasks', () => {
   const tasks: BoardTask[] = [
     task({ id: 'act-2', is_active: true, active_since: '2026-01-16T05:00:00Z' }),
-    task({ id: 'act-1', is_active: true, active_since: '2026-01-16T04:00:00Z' }),
+    task({ id: 'act-1', is_active: true, active_since: '2026-01-16T04:00:00Z', created_at: '2026-01-09T12:00:00Z' }),
     task({ id: 'p-sin-fecha', priority: 1 }),
     task({ id: 'p-vencida', due_date: '2026-01-14' }),
     task({ id: 'p-pronto-baja', due_date: '2026-01-17', priority: 3 }),
@@ -54,17 +55,19 @@ describe('groupTasks', () => {
   ];
   const g = groupTasks(tasks, NOW);
 
-  it('activas = started con cronómetro, por active_since ascendente', () => {
-    expect(g.active.map((t) => t.id)).toEqual(['act-1', 'act-2']);
+  it('activas = started con cronómetro, en el mismo orden que las demás (prioridad → vencimiento → creación)', () => {
+    expect(g.active.map((t) => t.id)).toEqual(['act-1', 'act-2']); // misma prioridad y sin fecha: por created_at
+    const byPriority = groupTasks([...tasks, task({ id: 'act-alta', is_active: true, active_since: '2026-01-16T05:10:00Z', priority: 1, created_at: '2026-01-12T00:00:00Z' })], NOW);
+    expect(byPriority.active.map((t) => t.id)).toEqual(['act-alta', 'act-1', 'act-2']);
   });
-  it('pendientes: vencidas, luego ≤3 días (due asc, priority asc), luego resto; sin fecha al final', () => {
+  it('pendientes (P-016): Alta primero; dentro de cada prioridad vencidas y más próximas primero, sin fecha al final', () => {
     expect(g.pending.map((t) => t.id)).toEqual([
+      'p-pronto-alta', // Alta con fecha
+      'p-sin-fecha', // Alta sin fecha: al final de las Altas, pero antes que cualquier Media
       'p-vencida',
       'p-hoy',
-      'p-pronto-alta',
-      'p-pronto-baja',
       'p-lejos',
-      'p-sin-fecha',
+      'p-pronto-baja', // Baja al final aunque venza pronto
     ]);
   });
   it('por iniciar = backlog; completadas más reciente primero; cancelled no aparece', () => {
@@ -87,6 +90,36 @@ describe('groupTasks', () => {
   });
   it('completadas de los últimos 30 días', () => {
     expect(recentlyDone(g.done, NOW).map((t) => t.id)).toEqual(['d-nuevo']);
+  });
+});
+
+describe('compareBoardOrder (P-016)', () => {
+  const sorted = (list: BoardTask[]) => [...list].sort(compareBoardOrder).map((t) => t.id);
+
+  it('misma prioridad, distinto vencimiento: la más próxima primero', () => {
+    expect(sorted([task({ id: 'lejos', due_date: '2026-02-01' }), task({ id: 'cerca', due_date: '2026-01-20' })])).toEqual(['cerca', 'lejos']);
+  });
+  it('sin fecha va después de cualquier fecha dentro de la misma prioridad', () => {
+    expect(sorted([task({ id: 'sin', due_date: null }), task({ id: 'con', due_date: '2026-03-01' })])).toEqual(['con', 'sin']);
+  });
+  it('vencidas antes que las de hoy y las futuras', () => {
+    expect(sorted([task({ id: 'hoy', due_date: '2026-01-15' }), task({ id: 'futura', due_date: '2026-01-16' }), task({ id: 'vencida', due_date: '2026-01-10' })])).toEqual(['vencida', 'hoy', 'futura']);
+  });
+  it('la prioridad manda sobre el vencimiento: una Alta sin fecha va antes que una Media vencida', () => {
+    expect(sorted([task({ id: 'media-vencida', priority: 2, due_date: '2026-01-01' }), task({ id: 'alta-sin-fecha', priority: 1 }), task({ id: 'baja-vencida', priority: 3, due_date: '2025-12-01' })])).toEqual(['alta-sin-fecha', 'media-vencida', 'baja-vencida']);
+  });
+  it('empate total: por creación ascendente', () => {
+    expect(sorted([task({ id: 'nueva', created_at: '2026-01-12T00:00:00Z' }), task({ id: 'vieja', created_at: '2026-01-02T00:00:00Z' })])).toEqual(['vieja', 'nueva']);
+  });
+  it('el filtro de área conserva el orden en celular y escritorio (misma función, sin depender del ancho)', () => {
+    const list = [
+      task({ id: 'b-media', area_id: 'area-b', priority: 2 }),
+      task({ id: 'a-alta', area_id: 'area-a', priority: 1 }),
+      task({ id: 'b-alta', area_id: 'area-b', priority: 1, due_date: '2026-01-30' }),
+      task({ id: 'b-alta-cerca', area_id: 'area-b', priority: 1, due_date: '2026-01-18' }),
+    ];
+    expect(groupTasks(list, NOW, 'area-b').pending.map((t) => t.id)).toEqual(['b-alta-cerca', 'b-alta', 'b-media']);
+    expect(groupTasks(list, NOW).pending.map((t) => t.id)).toEqual(['b-alta-cerca', 'b-alta', 'a-alta', 'b-media']);
   });
 });
 

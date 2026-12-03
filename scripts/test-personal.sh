@@ -126,8 +126,37 @@ check "rate_limit presente (regla 6)" 30 "$(strip "$T/wd/supabase/config.jsonc" 
 check "auto_expose_new_tables false" false "$(strip "$T/wd/supabase/config.jsonc" | jq -r .api.auto_expose_new_tables)"
 check "jwt_expiry 1 día" 86400 "$(strip "$T/wd/supabase/config.jsonc" | jq -r .auth.jwt_expiry)"
 
+echo "Node / pnpm (P-016):"
+check "ensure_node no hace nada si pnpm ya está en el PATH" 0 "$( (ensure_node) >/dev/null 2>&1; echo $?)"
+mkdir -p "$T/nvm" "$T/nvmbin" "$T/nopath"
+printf '#!/bin/sh\necho 12.0.0\n' > "$T/nvmbin/pnpm"; chmod +x "$T/nvmbin/pnpm"
+printf 'export PATH="%s:$PATH"\n' "$T/nvmbin" > "$T/nvm/nvm.sh"
+# En un proceso NUEVO y con entorno vacío: un subshell hereda la tabla hash de bash, así que un
+# `pnpm` ya ejecutado (p. ej. /usr/bin/pnpm en CI) seguiría resolviéndose aunque PATH no lo tenga.
+fresh_ensure_node() { # <PATH> <NVM_DIR> [opciones de set, p. ej. -u] → "exit pnpm_version"
+  env -i PATH="$1" NVM_DIR="$2" HOME="$T/no-home" /bin/bash -c '
+    set ${3:-+u}; . "$1/scripts/lib/stack.sh"
+    # die hace exit: se prueba primero en subshell; si pasa, se repite aquí para que el PATH de nvm quede cargado.
+    if (ensure_node) >/dev/null 2>&1; then ensure_node >/dev/null 2>&1; printf "0 %s" "$(pnpm -v 2>/dev/null)"; else printf "1 none"; fi' _ "$ROOT" "$2" "${3:-}"
+}
+check "sin pnpm en PATH carga nvm desde NVM_DIR y lo encuentra" "0 12.0.0" "$(fresh_ensure_node "$T/nopath" "$T/nvm")"
+check "sin pnpm ni nvm aborta con mensaje" "1 none" "$(fresh_ensure_node "$T/nopath" "$T/no-nvm")"
+check "ensure_node tolera set -u al cargar nvm.sh" "0 12.0.0" "$(fresh_ensure_node "$T/nopath" "$T/nvm" -u)"
+
+echo "Servidor web solo en loopback (P-016):"
+check "solo 127.0.0.1 → ok" 0 "$(loopback_only_listeners "127.0.0.1:8090"; echo $?)"
+check "[::1] (loopback IPv6) → ok" 0 "$(loopback_only_listeners "[::1]:8090"; echo $?)"
+check "0.0.0.0 → rechazado" 1 "$(loopback_only_listeners "0.0.0.0:8090"; echo $?)"
+check "* (todas las interfaces) → rechazado" 1 "$(loopback_only_listeners "*:8090"; echo $?)"
+check "[::] → rechazado" 1 "$(loopback_only_listeners "[::]:8090"; echo $?)"
+check "loopback + LAN → rechazado" 1 "$(loopback_only_listeners "$(printf '127.0.0.1:8090\n192.168.0.10:8090')"; echo $?)"
+check "nadie escucha → rechazado" 1 "$(loopback_only_listeners ""; echo $?)"
+check "personal.sh liga serve a tcp://127.0.0.1" 1 "$(grep -c 'serve dist-personal -l "tcp://127.0.0.1:\$WEB_PORT"' "$ROOT/scripts/personal.sh")"
+check "personal.sh verifica el bind con ss antes de abrir el navegador" 1 "$(grep -c 'loopback_only_listeners "\$listeners"' "$ROOT/scripts/personal.sh")"
+
 echo "Windows:"
-check "Busy Me.cmd ejecuta pnpm personal en WSL" 1 "$(grep -c 'wsl -e bash -lc "cd ~/Claude/projects/busy-me && BUSYME_OPEN_BROWSER=1 pnpm personal"' "$ROOT/scripts/windows/Busy Me.cmd")"
+check "Busy Me.cmd ejecuta personal.sh app en WSL (sin depender de .bashrc)" 1 "$(grep -c 'wsl -e bash -lc "cd ~/Claude/projects/busy-me && BUSYME_OPEN_BROWSER=1 bash scripts/personal.sh app"' "$ROOT/scripts/windows/Busy Me.cmd")"
+check "Busy Me.cmd con finales CRLF" 1 "$(grep -c $'^title Busy Me\r$' "$ROOT/scripts/windows/Busy Me.cmd")"
 
 echo; echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
