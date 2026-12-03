@@ -43,7 +43,8 @@ test.describe('trabajo pasado', () => {
     await page.getByRole('tab', { name: 'Completadas' }).click();
     const card = page.getByTestId('done-screen').getByTestId(/^task-/).filter({ hasText: 'Tarea pasada e2e' });
     await expect(card).toBeVisible();
-    await expect(card.getByTestId('clock')).toHaveText('3h 30m');
+    // Completadas es un reporte (P-017): la tarjeta muestra las horas del periodo (ambos tramos ayer).
+    await expect(card.getByTestId('period-hours')).toHaveText('3h 30m');
     await expect(card).toContainText(`completada el ${formatShortDate(yesterday)}`);
 
     // Detalle: dos tramos cerrados y el editor de inicio/término (sin campos de texto AAAA-MM-DD).

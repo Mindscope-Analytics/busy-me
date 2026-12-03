@@ -5,6 +5,7 @@ jest.mock('@/lib/supabase', () => {
     signedIn: true,
     tasks: [m.makeTask({ id: m.TEST_TASK_ID, title: 'Tarea completada 1', status: 'done', completed_at: new Date().toISOString(), closed_clock_seconds: 7500, total_clock_seconds: 7500 })],
     areas: m.fixtureAreas,
+    today: [{ task_id: m.TEST_TASK_ID, day: m.todayYmd(), allocated_seconds: 7500 }],
   });
   return { supabase: mock.client, __mock: mock };
 });

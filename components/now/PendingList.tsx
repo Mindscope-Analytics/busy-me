@@ -2,6 +2,7 @@ import { Play } from 'lucide-react-native';
 import { Fragment } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Dot, DueBadge, Empty, PriorityFlag, priorityTextStyle } from '@/components/ui';
+import { Truncate } from '@/components/ui/Truncate';
 import { displayedClockSeconds } from '@/lib/board';
 import { daysToDue, formatHm, formatShortDate } from '@/lib/time';
 import type { Area, BoardTask, Requester, WorkType } from '@/lib/types';
@@ -55,7 +56,12 @@ export function PendingList({ tasks, now, areaOf, requesterOf, workTypeOf, onAct
   );
 }
 
-/** Escritorio: tabla Tarea · Tipo (si alguna área desglosa por tipo) · Solicitante · Vence · Tiempo · Activar. */
+/**
+ * Escritorio: tabla Tarea · Tipo (si alguna área desglosa por tipo) · Solicitante · Vence · Tiempo · Activar.
+ * Columnas según el contenido (P-017): Vence y Tiempo angostas y fijas; Tipo y Solicitante crecen
+ * con base propia; el título conserva la mayor parte. Lo que no cabe se trunca con elipsis y el
+ * texto completo aparece como tooltip al pasar el mouse (Truncate).
+ */
 export function PendingTable({ tasks, now, areaOf, requesterOf, workTypeOf, onActivate, onOpen, withType }: PendingProps & { withType: boolean }) {
   return (
     <Card padding={0} style={styles.table}>
@@ -81,18 +87,16 @@ export function PendingTable({ tasks, now, areaOf, requesterOf, workTypeOf, onAc
               <Pressable onPress={() => onOpen(t)} accessibilityRole="button" accessibilityLabel={t.title} testID="open-task" style={[styles.colTitle, styles.titleCell]}>
                 {area ? <Dot color={area.color} size={8} /> : null}
                 <PriorityFlag priority={t.priority} />
-                <Text style={[styles.title, priorityTextStyle(t.priority)]} numberOfLines={1}>
-                  {t.title}
-                </Text>
+                <Truncate style={[styles.title, priorityTextStyle(t.priority)]}>{t.title}</Truncate>
               </Pressable>
               {withType ? (
-                <Text style={[styles.cell, styles.colType, styles.secondary]} numberOfLines={1} testID="row-work-type">
+                <Truncate style={[styles.cell, styles.colType, styles.secondary]} testID="row-work-type">
                   {workTypeOf(t)?.name ?? '—'}
-                </Text>
+                </Truncate>
               ) : null}
-              <Text style={[styles.cell, styles.colRequester, styles.secondary]} numberOfLines={1}>
+              <Truncate style={[styles.cell, styles.colRequester, styles.secondary]} testID="row-requester">
                 {requesterOf(t)?.name ?? '—'}
-              </Text>
+              </Truncate>
               <View style={styles.colDue}>
                 {days !== null && days <= 3 ? (
                   <DueBadge days={days} />
@@ -133,11 +137,14 @@ const styles = StyleSheet.create({
   cell: { fontFamily: fonts.text, fontSize: 14, color: colors.text },
   secondary: { color: colors.textSecondary },
   titleCell: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  // Las columnas fijas no se encogen: si falta ancho, se trunca el título (flexShrink por defecto).
-  colTitle: { flex: 3, minWidth: 200 },
-  colType: { flex: 1, minWidth: 80 },
-  colRequester: { flex: 1, minWidth: 100 },
-  colDue: { width: 110, flexShrink: 0 },
-  colTime: { width: 64, flexShrink: 0 },
+  // Vence, Tiempo y Activar fijas y angostas. Tipo parte de una base que cabe en los nombres
+  // largos de la taxonomía y no se encoge (solo crece); Solicitante y el título absorben la
+  // falta de ancho (el título se lleva la mayor parte al crecer: 4:2:1). Lo que no cabe se
+  // trunca con elipsis y el texto completo va en el tooltip (Truncate).
+  colTitle: { flexGrow: 4, flexShrink: 1, flexBasis: 240, minWidth: 120 },
+  colType: { flexGrow: 2, flexShrink: 0, flexBasis: 165 },
+  colRequester: { flexGrow: 1, flexShrink: 1, flexBasis: 120, minWidth: 70 },
+  colDue: { width: 112, flexShrink: 0 },
+  colTime: { width: 60, flexShrink: 0 },
   colAction: { width: 96, flexShrink: 0, alignItems: 'flex-end' },
 });

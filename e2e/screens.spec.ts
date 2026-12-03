@@ -54,8 +54,11 @@ test.describe('capturas del diseño v1', () => {
     await page.getByTestId('entry-0-date-sheet-close').click();
     await page.getByTestId('new-task-form-close').click();
 
+    // Completadas es un reporte por tiempo trabajado (P-017): entran las 5 tareas con tiempo en
+    // el trimestre (2 activas, 2 pendientes y la completada), no solo las cerradas.
     await page.getByRole('tab', { name: 'Completadas' }).click();
-    await expect(page.getByTestId('done-screen').getByTestId(/^task-/)).toHaveCount(1);
+    await expect(page.getByTestId('done-screen').getByTestId(/^task-/)).toHaveCount(5);
+    await expect(page.getByTestId('done-screen').getByTestId(/^task-/).filter({ hasText: 'Tarea completada de ejemplo' })).toContainText('completada el');
     await shot(page, 'completadas-movil');
 
     await page.getByRole('tab', { name: 'Ajustes' }).click();
@@ -70,7 +73,53 @@ test.describe('capturas del diseño v1', () => {
     for (const name of LONG_AREAS) await expect(filter.getByRole('button', { name })).toBeVisible();
     await shot(page, 'ahora-movil-4-areas');
   });
+
+  // P-017 §6: tabla de Pendientes con los nombres de tipo más largos a 1280, 1440 y 1920 px:
+  // la columna Tipo crece y no trunca; el título conserva la mayor parte; cada celda lleva el
+  // texto completo como tooltip (title) por si en otro ancho se truncara.
+  test('tabla de Pendientes: Tipo completo a 1280, 1440 y 1920 px', async ({ page }) => {
+    await page.setViewportSize(DESKTOP);
+    await login(page);
+    await createDefaultAreas(page);
+    await seed(page);
+    await longWorkTypes(page);
+    for (const width of [1280, 1440, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/');
+      await expectBoard(page);
+      const cells = page.getByTestId('section-pending').getByTestId('row-work-type');
+      await expect(cells).toHaveCount(3);
+      await shot(page, `pendientes-tabla-${width}`);
+      for (const name of LONG_TYPES) {
+        const cell = cells.filter({ hasText: name });
+        await expect(cell).toHaveAttribute('title', name);
+        const clipped = await cell.evaluate((el) => el.scrollWidth > el.clientWidth);
+        expect(clipped, `"${name}" truncado a ${width}px`).toBe(false);
+      }
+    }
+  });
 });
+
+const LONG_TYPES = ['Administración general', 'Distribución regional', 'Atención a clientes'];
+
+/** Reemplaza el tipo de las 3 pendientes del área de trabajo por los nombres más largos de la taxonomía. */
+async function longWorkTypes(page: Page) {
+  const api = restClient(await sessionToken(page));
+  const areas = await api.select<{ id: string; name: string }>('areas', 'select=id,name');
+  const work = areas.find((a) => a.name === 'Trabajo')!.id;
+  const personal = areas.find((a) => a.name === 'Personal')!.id;
+  await api.update('areas', `id=eq.${personal}`, { track_by_type: true });
+  const types = await api.insert<{ id: string }>('work_types', [
+    { area_id: work, name: LONG_TYPES[0] },
+    { area_id: personal, name: LONG_TYPES[1] },
+    { area_id: work, name: LONG_TYPES[2] },
+  ]);
+  const tasks = await api.select<{ id: string; title: string }>('tasks', 'select=id,title');
+  const byTitle = (t: string) => tasks.find((x) => x.title === t)!.id;
+  await api.update('tasks', `id=eq.${byTitle('Soporte a un cliente de ejemplo')}`, { work_type_id: types[0].id });
+  await api.update('tasks', `id=eq.${byTitle('Proyecto personal: rediseño')}`, { work_type_id: types[1].id });
+  await api.update('tasks', `id=eq.${byTitle('Reporte semanal de ejemplo')}`, { work_type_id: types[2].id });
+}
 
 const LONG_AREAS = ['Área de operaciones regionales', 'Área de proyectos especiales', 'Área de investigación aplicada', 'Área de administración general'];
 
@@ -147,6 +196,7 @@ async function seed(page: Page) {
     { task_id: id(0), started_at: iso(170), ended_at: iso(86), note: null },
     { task_id: id(2), started_at: iso(300), ended_at: iso(175), note: null },
     { task_id: id(3), started_at: iso(360), ended_at: iso(320), note: null },
+    { task_id: id(9), started_at: iso(420), ended_at: iso(395), note: null },
   ]);
   await api.rpc('activate_task', { p_task_id: id(0) });
   await api.rpc('activate_task', { p_task_id: id(1) });
