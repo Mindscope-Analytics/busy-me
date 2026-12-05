@@ -75,9 +75,10 @@ test.describe('tablero', () => {
     const done = page.getByTestId('done-screen').getByTestId(/^task-/).filter({ hasText: 'Tarea de ejemplo e2e' });
     await expect(done).toBeVisible();
 
-    // Reabrir → vuelve a Pendientes en Ahora
+    // Reabrir → vuelve a Pendientes en Ahora; en el reporte sigue (tiene tiempo hoy) pero como "abierta".
     await done.getByTestId('reopen').click();
-    await expect(done).toHaveCount(0);
+    await expect(done.getByTestId('reopen')).toHaveCount(0);
+    await expect(done).toContainText('abierta');
     await page.getByRole('tab', { name: 'Ahora' }).click();
     await expect(inSection('section-pending')).toBeVisible();
   });

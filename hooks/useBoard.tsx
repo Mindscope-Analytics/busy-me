@@ -16,6 +16,8 @@ interface BoardContextValue {
   catalogs: q.Catalogs;
   /** Tiempo repartido de hoy al momento del último fetch (lib/board.todaySeconds lo extrapola). */
   today: { rows: TodayRow[]; fetchedAt: Date };
+  /** Ajustes del perfil (mes de inicio del año fiscal, P-017). */
+  settings: q.UserSettings;
   loading: boolean;
   error: string | null;
   /** Aviso no bloqueante (p. ej. "se guardó pero no se pudo iniciar"); null lo limpia. */
@@ -36,6 +38,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const [tasks, setTasks] = useState<BoardTask[]>([]);
   const [catalogs, setCatalogs] = useState<q.Catalogs>(empty);
   const [today, setToday] = useState(emptyToday);
+  const [settings, setSettings] = useState<q.UserSettings>(q.DEFAULT_SETTINGS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -45,7 +48,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const refresh = useCallback(async () => {
     if (!user) return;
     try {
-      const [t, c, rows] = await Promise.all([q.fetchBoard(), q.fetchCatalogs(), q.fetchTodayAllocated(toBusinessDate(new Date()))]);
+      const [t, c, rows, s] = await Promise.all([q.fetchBoard(), q.fetchCatalogs(), q.fetchTodayAllocated(toBusinessDate(new Date())), q.fetchSettings()]);
       // fetchedAt al RESOLVER: la vista contó los tramos abiertos hasta el now() del servidor,
       // anterior a este instante; así "Hoy" nunca suma de más ni salta hacia atrás al refrescar
       // (claude-review PR 13).
@@ -53,6 +56,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       setTasks(t);
       setCatalogs(c);
       setToday({ rows, fetchedAt });
+      setSettings(s);
       setError(null);
     } catch (e) {
       setError(q.errorMessage(e));
@@ -72,6 +76,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       setTasks([]);
       setCatalogs(empty);
       setToday(emptyToday);
+      setSettings(q.DEFAULT_SETTINGS);
       return;
     }
     void refresh();
@@ -110,8 +115,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<BoardContextValue>(
-    () => ({ tasks, catalogs, today, loading, error, notice, setNotice, areaFilter, setAreaFilter, refresh, act }),
-    [tasks, catalogs, today, loading, error, notice, areaFilter, refresh, act]
+    () => ({ tasks, catalogs, today, settings, loading, error, notice, setNotice, areaFilter, setAreaFilter, refresh, act }),
+    [tasks, catalogs, today, settings, loading, error, notice, areaFilter, refresh, act]
   );
   return <BoardContext.Provider value={value}>{children}</BoardContext.Provider>;
 }

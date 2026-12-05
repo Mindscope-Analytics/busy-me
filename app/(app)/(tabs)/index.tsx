@@ -207,7 +207,9 @@ const styles = StyleSheet.create({
   stack: { gap: 8 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   columns: { flexDirection: 'row', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' },
-  colPending: { flexGrow: 3, flexBasis: 560, minWidth: 0 }, // más base y 3:1 frente a Por iniciar: la tabla ganó la columna Tipo (P-016)
+  // Base de 700: por debajo de ~1400 px de ventana "Por iniciar" baja y la tabla ocupa todo el
+  // ancho; a 1440 y 1920 van lado a lado 3:1 (P-016 añadió Tipo; P-017 ajustó los anchos).
+  colPending: { flexGrow: 3, flexBasis: 700, minWidth: 0 },
   colBacklog: { flexGrow: 1, flexBasis: 260, minWidth: 0 },
   firstUse: { gap: 10 },
   firstUseButton: { alignSelf: 'flex-start' },

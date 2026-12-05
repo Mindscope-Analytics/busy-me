@@ -1,5 +1,5 @@
 /**
- * P-017: Completadas dice en pantalla el rango que muestra; la búsqueda ignora fecha y estado,
+ * P-017: Completadas dice en pantalla el periodo que muestra; la búsqueda ignora fecha y estado,
  * lo anuncia y marca las tareas sin cerrar como "abierta".
  */
 jest.mock('@/lib/supabase', () => {
@@ -14,6 +14,8 @@ jest.mock('@/lib/supabase', () => {
     ],
     areas: m.fixtureAreas,
     requesters: m.fixtureRequesters,
+    // El reporte filtra por tiempo trabajado en el periodo: la reciente tiene 1 h hoy.
+    today: [{ task_id: 'don-recent', day: m.todayYmd(), allocated_seconds: 3600 }],
   });
   return { supabase: mock.client, __mock: mock };
 });
@@ -25,7 +27,7 @@ describe('Completadas › rango visible y búsqueda', () => {
   it('muestra el rango de 30 días y la búsqueda encuentra tareas fuera del periodo y abiertas', async () => {
     renderRouter('./app', { initialUrl: '/done' });
     await waitFor(() => expect(screen.getByTestId('task-don-recent')).toBeTruthy());
-    expect(screen.getByTestId('range-label')).toHaveTextContent(/^Mostrando: últimos 30 días · \d{1,2} [a-z]{3} (\d{4} )?– \d{1,2} [a-z]{3} \d{4}$/);
+    expect(screen.getByTestId('range-label')).toHaveTextContent(/^Mostrando: Q[1-4] FY\d\d · \d{1,2} [a-z]{3} (\d{4} )?– \d{1,2} [a-z]{3} \d{4}$/);
     expect(screen.queryByTestId('task-don-old')).toBeNull();
     expect(screen.queryByTestId('task-pen-open')).toBeNull();
 

@@ -5,9 +5,10 @@ import { createDefaultAreas, login, pickDate, pickTime } from './helpers';
 /**
  * P-017: trabajo pasado que sigue abierto, búsqueda sin filtro de fecha y "Termina otro día".
  * (a) dos tramos de 1 h de hace 60 días con "Guardar y dejar abierta" → Pendientes con 2h y
- * Activar funciona; (c) la búsqueda en Completadas encuentra tareas fuera de los 30 días y
+ * Activar funciona; (b) Completadas como reporte por periodo con CSV; (c) la búsqueda encuentra tareas fuera del periodo y
  * abiertas; (d) "Termina otro día" explícito (23:00 → 01:00 = 2 h) con aviso al pasar de 12 h;
- * Reabrir desde Completadas conserva los tramos. Requiere Supabase local (E2E_SUPABASE=1).
+ * Reabrir desde Completadas conserva los tramos; (e) editar un tramo desde el detalle.
+ * Requiere Supabase local (E2E_SUPABASE=1).
  */
 test.describe('trabajo pasado que sigue abierto', () => {
   test.skip(!process.env.E2E_SUPABASE, 'requiere Supabase local (E2E_SUPABASE=1)');
@@ -92,7 +93,8 @@ test.describe('trabajo pasado que sigue abierto', () => {
     await page.getByTestId('save-task').click();
     await expect(page.getByTestId('home')).toBeVisible();
 
-    // Completadas dice el rango; la nocturna está (hoy); una de hace 60 días no, salvo buscando.
+    // (b) Completadas como reporte: Q actual por defecto con el rango visible; "Mes actual" deja
+    // fuera lo de hace 60 días; el selector de fechas (día1–día2) suma las 2 h de la abierta.
     await page.getByTestId('new-task').click();
     await page.getByTestId('mode-done').click();
     await page.getByTestId('title').fill('Tarea antigua e2e');
@@ -104,30 +106,73 @@ test.describe('trabajo pasado que sigue abierto', () => {
     await expect(page.getByTestId('home')).toBeVisible();
     await page.getByRole('tab', { name: 'Completadas' }).click();
     const done = page.getByTestId('done-screen');
-    await expect(page.getByTestId('range-label')).toHaveText(/^Mostrando: últimos 30 días · /);
-    await expect(done.getByTestId(/^task-/).filter({ hasText: 'Tarea nocturna e2e' })).toBeVisible();
-    await expect(done.getByTestId(/^task-/).filter({ hasText: 'Tarea antigua e2e' })).toHaveCount(0);
-    await expect(done.getByTestId(/^task-/).filter({ hasText: 'Caso de soporte e2e' })).toHaveCount(0);
+    const card = (title: string) => done.getByTestId(/^task-/).filter({ hasText: title });
+    await expect(page.getByTestId('range-label')).toHaveText(/^Mostrando: Q[1-4] FY\d\d · \d{1,2} [a-z]{3} (\d{4} )?– \d{1,2} [a-z]{3} \d{4}$/);
+    await expect(card('Tarea nocturna e2e')).toBeVisible();
+    await page.getByTestId('period-month').click();
+    await expect(page.getByTestId('range-label')).toHaveText(/^Mostrando: Mes actual · [a-z]+ \d{4}$/);
+    await expect(card('Tarea antigua e2e')).toHaveCount(0);
+    await page.getByTestId('period-custom').click();
+    await pickDate(page, 'range-from', day1);
+    await pickDate(page, 'range-to', day2);
+    await expect(page.getByTestId('range-label')).toHaveText(/^Mostrando: Del \d{1,2} [a-z]{3}( \d{4})? al \d{1,2} [a-z]{3} \d{4}$/);
+    const openCard = card('Caso de soporte e2e');
+    await expect(openCard.getByTestId('period-hours')).toHaveText('2h 00m');
+    await expect(openCard.getByTestId('meta')).toContainText('abierta');
+    await expect(openCard.getByTestId('reopen')).toHaveCount(0);
+    await expect(card('Tarea antigua e2e').getByTestId('period-hours')).toHaveText('1h 00m');
+    await expect(page.getByTestId('report-total')).toHaveText('3h 00m');
+    await expect(page.getByTestId('report-totals')).toContainText('Trabajo');
+    await expect(page.getByTestId('report-totals')).toContainText('Personal');
+    await page.screenshot({ path: 'e2e-screenshots/completadas-reporte-escritorio.png' });
 
-    // (c) Búsqueda: fuera del periodo y abierta.
+    // CSV: el navegador descarga el archivo del periodo con una fila por día y tarea.
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export-csv').click()]);
+    expect(download.suggestedFilename()).toBe(`busy-me-${day1}-${day2}.csv`);
+    const csv = await (await download.createReadStream()).toArray().then((c) => Buffer.concat(c).toString('utf8'));
+    expect(csv).toContain('fecha,area,tipo,solicitante,tarea,horas');
+    expect(csv).toContain(`${day1},Trabajo,,,Caso de soporte e2e,1.00`);
+    expect(csv).toContain(`${day2},Trabajo,,,Caso de soporte e2e,1.00`);
+    expect(csv).toContain(`${day1},Personal,,,Tarea antigua e2e,1.00`);
+
+    // (c) Búsqueda: ignora periodo y estado; la abierta sin Reabrir.
     await page.getByTestId('search').fill('e2e');
     await expect(page.getByTestId('range-label')).toHaveText('Buscando en todas las fechas · 3 resultados');
-    await expect(done.getByTestId(/^task-/).filter({ hasText: 'Tarea antigua e2e' })).toBeVisible();
-    const openCard = done.getByTestId(/^task-/).filter({ hasText: 'Caso de soporte e2e' });
-    await expect(openCard).toBeVisible();
-    await expect(openCard).toContainText('abierta');
-    await expect(openCard.getByTestId('reopen')).toHaveCount(0);
+    await expect(page.getByTestId('period')).toHaveCount(0);
+    await expect(card('Tarea antigua e2e')).toBeVisible();
+    await expect(card('Caso de soporte e2e')).toContainText('abierta');
+    await expect(card('Caso de soporte e2e').getByTestId('reopen')).toHaveCount(0);
     await page.screenshot({ path: 'e2e-screenshots/completadas-busqueda-escritorio.png' });
     await page.getByTestId('search').fill('antigua');
     await expect(page.getByTestId('range-label')).toHaveText('Buscando en todas las fechas · 1 resultado');
 
     // Reabrir desde Completadas → Pendientes, conservando el tramo.
-    await done.getByTestId(/^task-/).filter({ hasText: 'Tarea antigua e2e' }).getByTestId('reopen').click();
+    await card('Tarea antigua e2e').getByTestId('reopen').click();
     await page.getByRole('tab', { name: 'Ahora' }).click();
     const reopened = inSection('section-pending', 'Tarea antigua e2e');
     await expect(reopened).toBeVisible();
     await reopened.getByTestId('open-task').click();
     await expect(page.getByTestId('time-entry')).toHaveCount(1);
     await expect(page.getByTestId('totals')).toContainText('Reloj 1h 00m');
+
+    // (e) Editar el tramo desde el detalle: fin 10:00 → 10:30 = 1h 30m; cambiar la fecha de inicio
+    // mantiene el mismo día (sin "Termina el día"); >12 h avisa y pide confirmación.
+    const entry = page.getByTestId('time-entry').first();
+    const entryId = (await entry.getByTestId(/^entry-.*-date$/).getAttribute('data-testid'))!.replace(/-date$/, '');
+    await pickTime(page, `${entryId}-end`, 10, 30);
+    await expect(page.getByTestId(`${entryId}-duration`)).toHaveText('1h 30m');
+    await expect(page.getByTestId(`${entryId}-end-date`)).toHaveCount(0);
+    await entry.getByTestId('entry-save').click();
+    await expect(page.getByTestId('totals')).toContainText('Reloj 1h 30m');
+    await pickTime(page, `${entryId}-end`, 22, 30);
+    await expect(page.getByTestId(`${entryId}-duration`)).toHaveText('13h 30m');
+    await expect(page.getByTestId(`${entryId}-long`)).toBeVisible();
+    page.once('dialog', (d) => {
+      expect(d.message()).toContain('Un tramo dura 13h 30m. ¿Es correcto?');
+      void d.dismiss();
+    });
+    await entry.getByTestId('entry-save').click();
+    await expect(page.getByTestId('totals')).toContainText('Reloj 1h 30m');
+    await page.screenshot({ path: 'e2e-screenshots/detalle-editar-tramo-escritorio.png' });
   });
 });

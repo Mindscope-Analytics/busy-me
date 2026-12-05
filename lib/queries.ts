@@ -8,6 +8,8 @@ import { supabase } from '@/lib/supabase';
 import { isValidYmd } from '@/lib/time';
 import { AREA_PALETTE } from '@/theme/tokens';
 import type { TodayRow } from '@/lib/board';
+import { DEFAULT_FISCAL_START_MONTH, normalizeStartMonth } from '@/lib/fiscal';
+import type { AllocRow } from '@/lib/report';
 import type { Area, BoardTask, Project, Requester, TimeAllocated, TimeEntry, WorkType } from '@/lib/types';
 
 const uuid = z.string().uuid();
@@ -53,6 +55,50 @@ export async function fetchBoard(): Promise<BoardTask[]> {
 /** Tiempo repartido de un día (YYYY-MM-DD, America/Mexico_City) para "Hoy Xh Ym". */
 export async function fetchTodayAllocated(day: string): Promise<TodayRow[]> {
   return unwrap(await supabase.from('v_time_allocated').select('task_id,allocated_seconds').eq('day', ymdSchema.parse(day)));
+}
+
+/** Tamaño de página al leer el reparto: PostgREST corta en silencio en `max_rows` (1000, supabase/config.jsonc). */
+export const ALLOCATED_PAGE = 1000;
+
+/**
+ * Tiempo repartido por tarea y día dentro de un rango (reporte de Completadas, P-017). Una fila
+ * por tramo y día: un trimestre cargado supera las 1000 filas, así que se pagina con orden
+ * estable (día, tramo) hasta recibir una página corta.
+ */
+export async function fetchAllocatedRange(from: string, to: string): Promise<AllocRow[]> {
+  const f = ymdSchema.parse(from);
+  const t = ymdSchema.parse(to);
+  const all: AllocRow[] = [];
+  for (let offset = 0; ; offset += ALLOCATED_PAGE) {
+    const page = unwrap(
+      await supabase.from('v_time_allocated').select('task_id,day,allocated_seconds').gte('day', f).lte('day', t).order('day').order('time_entry_id').range(offset, offset + ALLOCATED_PAGE - 1),
+    ) as AllocRow[];
+    all.push(...page);
+    if (page.length < ALLOCATED_PAGE) return all;
+  }
+}
+
+export interface UserSettings {
+  /** Mes (1–12) en que empieza el año fiscal; 10 = octubre. */
+  fiscalStartMonth: number;
+}
+export const DEFAULT_SETTINGS: UserSettings = { fiscalStartMonth: DEFAULT_FISCAL_START_MONTH };
+const monthSchema = z.number().int().min(1).max(12);
+
+async function sessionUserId(): Promise<string> {
+  const { data } = await supabase.auth.getSession();
+  return uuid.parse(data.session?.user.id);
+}
+
+/** Ajustes del perfil propio, filtrado por el id de sesión (un admin lee todas las filas). Sin fila → defaults. */
+export async function fetchSettings(): Promise<UserSettings> {
+  const rows = unwrap(await supabase.from('profiles').select('fiscal_year_start_month').eq('id', await sessionUserId()).limit(1)) as { fiscal_year_start_month: number | null }[];
+  return { fiscalStartMonth: normalizeStartMonth(rows[0]?.fiscal_year_start_month) };
+}
+
+export async function updateFiscalStartMonth(month: number): Promise<void> {
+  const m = monthSchema.parse(month);
+  unwrap(await supabase.from('profiles').update({ fiscal_year_start_month: m }).eq('id', await sessionUserId()));
 }
 
 export async function fetchCatalogs(): Promise<Catalogs> {

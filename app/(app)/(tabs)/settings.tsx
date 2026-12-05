@@ -2,20 +2,23 @@ import { Pencil, Trash2 } from 'lucide-react-native';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ScreenShell } from '@/components/ScreenShell';
-import { AreaChip, Button, Card, Empty, FieldLabel, IconButton, Input, SectionHeader, SettingRow, Switch } from '@/components/ui';
+import { AreaChip, Button, Card, Empty, FieldLabel, IconButton, Input, SectionHeader, Select, SettingRow, Switch } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { useBoard } from '@/hooks/useBoard';
 import { confirmAsync } from '@/lib/confirm';
+import { MONTHS_ES } from '@/lib/calendar';
 import * as q from '@/lib/queries';
 import type { Area } from '@/lib/types';
 import { useIsDesktop } from '@/theme/responsive';
 import { AREA_PALETTE, colors, fonts, type } from '@/theme/tokens';
 
-/** Ajustes: CRUD de áreas (nombre, color, track_by_type), solicitantes y tipos por área. */
+const MONTH_OPTIONS = MONTHS_ES.map((name, i) => ({ id: String(i + 1), name }));
+
+/** Ajustes: CRUD de áreas (nombre, color, track_by_type), solicitantes y tipos por área; mes de inicio del año fiscal (P-017). */
 export default function SettingsScreen() {
   const desktop = useIsDesktop();
   const { user, signOut } = useAuth();
-  const { catalogs, act, error } = useBoard();
+  const { catalogs, settings, act, error } = useBoard();
   const [selected, setSelected] = useState<string | null>(null);
   const [newAreaName, setNewAreaName] = useState('');
   const area = catalogs.areas.find((a) => a.id === selected) ?? catalogs.areas[0];
@@ -54,6 +57,14 @@ export default function SettingsScreen() {
           <Button label="Añadir" variant="primary" size="lg" onPress={() => void addArea()} disabled={newAreaName.trim() === ''} testID="add-area" />
         </View>
         {area ? <AreaEditor key={area.id} area={area} /> : null}
+      </View>
+
+      <View style={styles.section}>
+        <SectionHeader title="Reporte" />
+        <Card padding={14} style={styles.editor}>
+          <Select label="Mes en que empieza el año fiscal" value={String(settings.fiscalStartMonth)} options={MONTH_OPTIONS} onChange={(id) => id && void act(() => q.updateFiscalStartMonth(Number(id)))} testID="fiscal-start-month" />
+          <Text style={type.caption}>Define los trimestres de «Q actual» en Completadas. Con octubre, Q1 va de octubre a diciembre y el año fiscal toma el nombre del año en que termina.</Text>
+        </Card>
       </View>
 
       <View style={styles.section}>

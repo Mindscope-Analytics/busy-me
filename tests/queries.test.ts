@@ -192,3 +192,27 @@ describe('detalle: tramos y edición de tarea', () => {
     expect(mock.calls).toHaveLength(0);
   });
 });
+
+describe('fetchAllocatedRange (reporte, P-017)', () => {
+  const row = (i: number) => ({ task_id: TASK, day: '2026-10-01', allocated_seconds: i });
+
+  it('pagina más allá del límite de 1000 filas de PostgREST con orden estable', async () => {
+    mock.push({ data: Array.from({ length: q.ALLOCATED_PAGE }, (_, i) => row(i)) });
+    mock.push({ data: [row(1000), row(1001)] });
+    const rows = await q.fetchAllocatedRange('2026-10-01', '2026-12-31');
+    expect(rows).toHaveLength(1002);
+    expect(mock.calls).toHaveLength(2);
+    const chain = (c: number) => mock.calls[c].chain.map((x) => `${x.method}(${x.args.join(',')})`);
+    expect(chain(0)).toEqual(['select(task_id,day,allocated_seconds)', 'gte(day,2026-10-01)', 'lte(day,2026-12-31)', 'order(day)', 'order(time_entry_id)', 'range(0,999)']);
+    expect(chain(1)[5]).toBe('range(1000,1999)');
+  });
+
+  it('una sola página corta no pide más y valida las fechas antes de consultar', async () => {
+    mock.push({ data: [row(1)] });
+    expect(await q.fetchAllocatedRange('2026-12-01', '2026-12-31')).toHaveLength(1);
+    expect(mock.calls).toHaveLength(1);
+    await expect(q.fetchAllocatedRange('2026-13-01', '2026-12-31')).rejects.toThrow();
+    expect(mock.calls).toHaveLength(1);
+  });
+});
+

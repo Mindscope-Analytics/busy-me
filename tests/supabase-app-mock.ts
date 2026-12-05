@@ -33,6 +33,9 @@ export const testTask: BoardTask = {
   days_to_due: null,
 };
 
+/** Día de negocio de hoy (America/Mexico_City), para filas de v_time_allocated en los tests. */
+export const todayYmd = () => toBusinessDate(new Date());
+
 export const TEST_AREA_B_ID = '11111111-1111-4111-8111-222222222222';
 export const TEST_REQUESTER_ID = '33333333-3333-4333-8333-333333333333';
 export const TEST_WORK_TYPE_ID = '44444444-4444-4444-8444-444444444444';
@@ -80,8 +83,10 @@ export interface AppMockOptions {
   areas?: unknown[];
   requesters?: unknown[];
   workTypes?: unknown[];
-  /** Filas de v_time_allocated (hoy). */
-  today?: { task_id: string; allocated_seconds: number }[];
+  /** Filas de v_time_allocated: se devuelven para cualquier consulta (hoy o rango). */
+  today?: { task_id: string; allocated_seconds: number; day?: string }[];
+  /** Fila de profiles (ajustes). */
+  profile?: { fiscal_year_start_month: number };
 }
 
 export function createAppSupabaseMock(opts: AppMockOptions) {
@@ -91,6 +96,7 @@ export function createAppSupabaseMock(opts: AppMockOptions) {
     requesters: opts.requesters ?? [],
     work_types: opts.workTypes ?? [],
     v_time_allocated: opts.today ?? [],
+    profiles: opts.profile ? [opts.profile] : [],
   };
   const session = opts.signedIn
     ? { user: { id: TEST_USER_ID, email: 'usuario@example.com' }, access_token: 't', refresh_token: 'r' }
@@ -107,7 +113,7 @@ export function createAppSupabaseMock(opts: AppMockOptions) {
       then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
         Promise.resolve({ data: rows[table] ?? [], error: null }).then(resolve, reject),
     };
-    for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'is', 'order', 'limit', 'single']) {
+    for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'is', 'gte', 'lte', 'order', 'limit', 'range', 'single']) {
       b[m] = (...args: unknown[]) => {
         call.methods.push(m);
         call.args.push(args);

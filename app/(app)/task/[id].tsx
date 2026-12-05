@@ -255,7 +255,7 @@ function EntryRow({
           {open ? `En curso · ${formatHms(seconds)}` : `Reloj ${formatHm(seconds)}`}
           {!open && allocated !== undefined ? ` · Asignado ${formatHm(allocated)}` : ''}
         </Text>
-        {!open ? <Button label="Borrar" variant="ghost" size="sm" onPress={() => void onDelete()} /> : null}
+        {!open ? <Button label="Borrar" variant="ghost" size="sm" onPress={() => void onDelete()} testID="entry-delete" /> : null}
       </View>
       {open ? (
         <Text style={type.caption}>Inicio {formatBusinessDateTime(new Date(entry.started_at))}</Text>
@@ -263,7 +263,7 @@ function EntryRow({
         <>
           <TimeRangeFields value={draft} onChange={setDraft} maxDate={toBusinessDate(now)} seconds={draftSeconds} withNote testID={`entry-${entry.id}`} />
           {err ? <Text style={styles.error}>{err}</Text> : null}
-          <Button label="Guardar tramo" variant="secondary" size="sm" style={styles.selfStart} onPress={() => void save()} />
+          <Button label="Guardar tramo" variant="secondary" size="sm" style={styles.selfStart} onPress={() => void save()} testID="entry-save" />
         </>
       )}
     </Card>
