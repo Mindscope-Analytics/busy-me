@@ -4,7 +4,7 @@
  * avisar antes de llamar. Funciones puras: se prueban con jest.
  */
 import { addMinutesClamped, isValidClock, normalizeClock } from './calendar';
-import { formatBusinessTime, parseBusinessDateTime, toBusinessDate } from './time';
+import { addDays, daysBetween, formatBusinessTime, formatHm, parseBusinessDateTime, toBusinessDate } from './time';
 
 export interface DraftEntry {
   /** 'YYYY-MM-DD' del inicio. */
@@ -67,6 +67,37 @@ export function defaultEntry(now: Date): DraftEntry {
   const startDate = toBusinessDate(start);
   // Poco después de medianoche "hace una hora" cae en ayer: el tramo cruza el día (endDate = hoy).
   return { date: startDate, start: formatBusinessTime(start), end: formatBusinessTime(end), endDate: startDate === date ? undefined : date };
+}
+
+/**
+ * Cambia la fecha de inicio de un tramo. Un tramo "mismo día" no tiene endDate y el fin la sigue
+ * solo; uno que termina otro día conserva su duración en días (el fin se mueve con el inicio).
+ * Antes de P-017 el fin se quedaba fijo: elegir 2 oct, "Termina otro día" (3 oct) y corregir a
+ * 1 oct dejaba un tramo de 49 h.
+ */
+export function withStartDate(e: DraftEntry, date: string): DraftEntry {
+  if (!e.endDate) return { ...e, date };
+  const span = daysBetween(e.date, e.endDate);
+  return { ...e, date, endDate: addDays(date, Math.max(1, span)) };
+}
+
+/** Segundos que dura un tramo; 0 si no es válido o el fin no es posterior al inicio. */
+export function entrySeconds(e: DraftEntry): number {
+  const r = entryToIso(e);
+  if (!r) return 0;
+  return Math.max(0, Math.floor((new Date(r.ended_at).getTime() - new Date(r.started_at).getTime()) / 1000));
+}
+
+/** A partir de aquí un tramo es sospechoso: se avisa junto a la duración y se confirma al guardar. */
+export const LONG_ENTRY_SECONDS = 12 * 3600;
+
+export const isLongEntry = (e: DraftEntry) => entrySeconds(e) > LONG_ENTRY_SECONDS;
+
+/** Mensaje de confirmación para el tramo más largo (> 12 h); null si ninguno lo es. */
+export function longEntryQuestion(entries: DraftEntry[]): string | null {
+  const longest = entries.map(entrySeconds).reduce((a, b) => Math.max(a, b), 0);
+  if (longest <= LONG_ENTRY_SECONDS) return null;
+  return `Un tramo dura ${formatHm(longest)}. ¿Es correcto?`;
 }
 
 /** Tramo siguiente: mismo día, arranca donde terminó el anterior y dura una hora (recortado al día). */

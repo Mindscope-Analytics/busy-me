@@ -48,6 +48,13 @@ export function addDays(ymd: string, days: number): string {
   return `${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}`;
 }
 
+/** Días calendario de `from` a `to` ('YYYY-MM-DD'); negativo si `to` es anterior. */
+export function daysBetween(from: string, to: string): number {
+  const [y1, m1, d1] = from.split('-').map(Number);
+  const [y2, m2, d2] = to.split('-').map(Number);
+  return Math.round((Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000);
+}
+
 export function isValidYmd(s: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
   const [y, m, d] = s.split('-').map(Number);
@@ -171,6 +178,19 @@ export function formatWeekdayDate(ymd: string): string {
   const [y, m, d] = ymd.split('-').map(Number);
   const parts = weekdayShortFormatter.formatToParts(new Date(Date.UTC(y, m - 1, d)));
   return `${cap(part(parts, 'weekday'))} ${part(parts, 'day')} ${part(parts, 'month')}`;
+}
+
+/**
+ * Rango de fechas 'YYYY-MM-DD' legible: '1 oct – 31 dic 2026', '3 nov 2025 – 2 ene 2026' si cruza
+ * de año, '3 dic 2026' si es un solo día. Vacío si alguna fecha no es válida.
+ */
+export function formatDateRange(from: string, to: string): string {
+  if (!isValidYmd(from) || !isValidYmd(to)) return '';
+  const y1 = from.slice(0, 4);
+  const y2 = to.slice(0, 4);
+  if (from === to) return `${formatShortDate(from)} ${y1}`;
+  if (y1 === y2) return `${formatShortDate(from)} – ${formatShortDate(to)} ${y2}`;
+  return `${formatShortDate(from)} ${y1} – ${formatShortDate(to)} ${y2}`;
 }
 
 /** Próximo viernes estricto (si hoy es viernes, el de la semana siguiente). */

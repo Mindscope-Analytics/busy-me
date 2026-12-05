@@ -1,5 +1,5 @@
 /** P-013: validaciones del formulario "Ya la hice" (espejo de register_past_task) y borradores. */
-import { defaultEntry, entryFromIso, entryToIso, lastEndMoment, nextEntry, PAST_WORK_ERRORS, totalSeconds, validatePastWork, validateTaskTimes, type DraftEntry } from '../lib/pastWork';
+import { defaultEntry, entryFromIso, entryToIso, entrySeconds, isLongEntry, lastEndMoment, LONG_ENTRY_SECONDS, longEntryQuestion, nextEntry, PAST_WORK_ERRORS, totalSeconds, validatePastWork, validateTaskTimes, withStartDate, type DraftEntry } from '../lib/pastWork';
 
 // 2026-01-20 12:00 CDMX (UTC-6) = 18:00Z
 const now = new Date('2026-01-20T18:00:00Z');
@@ -70,5 +70,30 @@ describe('borradores', () => {
   it('nextEntry arranca donde terminó el anterior y dura una hora', () => {
     expect(nextEntry(e('2026-01-12', '09:00', '11:00'))).toEqual({ date: '2026-01-12', start: '11:00', end: '12:00' });
     expect(nextEntry(e('2026-01-12', '22:00', '23:30'))).toEqual({ date: '2026-01-12', start: '23:30', end: '23:59' });
+  });
+});
+
+describe('P-017: "Termina el día" sigue al inicio y los tramos largos avisan', () => {
+  it('withStartDate: un tramo "mismo día" sigue sin fecha de fin al cambiar la fecha', () => {
+    expect(withStartDate(e('2026-10-02', '11:50', '12:50'), '2026-10-01')).toEqual(e('2026-10-01', '11:50', '12:50'));
+  });
+  it('withStartDate: un tramo que termina otro día conserva su duración en días (caso reportado: 2→3 oct corregido a 1 oct)', () => {
+    // Antes el fin se quedaba en 3 oct y el tramo pasaba de 25 h a 49 h.
+    const moved = withStartDate(e('2026-10-02', '11:50', '12:50', { endDate: '2026-10-03' }), '2026-10-01');
+    expect(moved).toEqual(e('2026-10-01', '11:50', '12:50', { endDate: '2026-10-02' }));
+    expect(entrySeconds(moved)).toBe(25 * 3600);
+    // Si el fin quedara antes que el inicio, se recoloca al día siguiente.
+    expect(withStartDate(e('2026-10-02', '23:00', '01:00', { endDate: '2026-10-02' }), '2026-10-05').endDate).toBe('2026-10-06');
+  });
+  it('entrySeconds e isLongEntry: 1 h no es largo; 12 h justas tampoco; 49 h sí', () => {
+    expect(entrySeconds(e('2026-10-01', '11:50', '12:50'))).toBe(3600);
+    expect(entrySeconds(e('2026-10-01', '12:50', '11:50'))).toBe(0);
+    expect(isLongEntry(e('2026-10-01', '08:00', '20:00'))).toBe(false);
+    expect(LONG_ENTRY_SECONDS).toBe(12 * 3600);
+    expect(isLongEntry(e('2026-10-01', '11:50', '12:50', { endDate: '2026-10-03' }))).toBe(true);
+  });
+  it('longEntryQuestion: pregunta por el tramo más largo o null', () => {
+    expect(longEntryQuestion([e('2026-10-01', '09:00', '11:00'), e('2026-10-05', '09:00', '10:00')])).toBeNull();
+    expect(longEntryQuestion([e('2026-10-01', '11:50', '12:50', { endDate: '2026-10-03' }), e('2026-10-05', '12:50', '13:50', { endDate: '2026-10-09' })])).toBe('Un tramo dura 97h 00m. ¿Es correcto?');
   });
 });
