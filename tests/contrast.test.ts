@@ -34,6 +34,7 @@ describe('pares de texto del diseño v1 (≥ 4.5:1)', () => {
     ['blanco sobre navy elevado', colors.onNavy, colors.navyRaised],
     ['cronómetro teal sobre navy', colors.tealOnNavy, colors.navy],
     ['ámbar sobre navy', colors.soonOnNavy, colors.navy],
+    ['ámbar sobre navy elevado (aviso de cronómetro olvidado)', colors.soonOnNavy, colors.navyRaised],
     ['blanco sobre cerulean (botón primario)', colors.white, colors.cerulean],
     ['blanco sobre cerulean hover', colors.white, colors.ceruleanHover],
     ['texto del botón tint', colors.ceruleanHover, colors.ceruleanTint],

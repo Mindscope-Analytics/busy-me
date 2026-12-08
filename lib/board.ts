@@ -70,6 +70,26 @@ export function forgottenCutoff(task: BoardTask): Date | null {
   return new Date(new Date(task.active_since).getTime() + FORGOTTEN_AFTER_SECONDS * 1000);
 }
 
+/** Umbral por defecto (horas) del aviso "¿lo dejaste prendido?" en la tarjeta activa (P-018). */
+export const DEFAULT_STALE_TIMER_HOURS = 10;
+/** Opciones del umbral en Ajustes; la base acepta cualquier entero de 1 a 48. */
+export const STALE_TIMER_HOUR_OPTIONS = [4, 6, 8, 10, 12, 16, 24] as const;
+
+/** Umbral válido (entero 1–48) o el valor por defecto. */
+export function normalizeStaleHours(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 48 ? value : DEFAULT_STALE_TIMER_HOURS;
+}
+
+/**
+ * Horas enteras que lleva abierto el cronómetro de la tarea si ya alcanzó el umbral; null si no
+ * está activa o aún no llega. Con 16 h 56 min devuelve 16 ("Lleva 16 h corriendo").
+ */
+export function staleTimerHours(task: BoardTask, now: Date, thresholdHours: number = DEFAULT_STALE_TIMER_HOURS): number | null {
+  if (!task.is_active || !task.active_since) return null;
+  const seconds = secondsSince(task.active_since, now);
+  return seconds >= thresholdHours * 3600 ? Math.floor(seconds / 3600) : null;
+}
+
 /** true si son las 21:00 o más en America/Mexico_City y hay tareas activas. */
 export function isLateEveningWithActive(active: BoardTask[], now: Date): boolean {
   return active.length > 0 && businessHour(now) >= LATE_EVENING_HOUR;

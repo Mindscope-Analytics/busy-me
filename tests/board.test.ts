@@ -1,8 +1,11 @@
 import {
   compareBoardOrder,
   displayedClockSeconds,
+  DEFAULT_STALE_TIMER_HOURS,
   forgottenCutoff,
   forgottenTimers,
+  normalizeStaleHours,
+  staleTimerHours,
   groupTasks,
   isLateEveningWithActive,
   needsParallelConfirm,
@@ -134,6 +137,22 @@ describe('cronómetro y avisos', () => {
     const old = task({ id: 'o', is_active: true, active_since: '2026-01-16T01:00:00Z' }); // 4.5 h
     expect(forgottenTimers([fresh, old], NOW).map((t) => t.id)).toEqual(['o']);
     expect(forgottenCutoff(old)?.toISOString()).toBe('2026-01-16T05:00:00.000Z');
+  });
+  it('staleTimerHours: horas enteras abiertas al alcanzar el umbral (10 h por defecto, configurable)', () => {
+    // NOW = 2026-01-16T05:30Z. Reloj simulado: el mismo tramo visto en distintos instantes.
+    const overnight = task({ id: 'n', is_active: true, active_since: '2026-01-15T12:34:00Z' }); // 16 h 56 min
+    expect(staleTimerHours(overnight, NOW)).toBe(16);
+    expect(staleTimerHours(overnight, new Date('2026-01-15T22:33:59Z'))).toBeNull(); // 9 h 59 min 59 s
+    expect(staleTimerHours(overnight, new Date('2026-01-15T22:34:00Z'))).toBe(10); // justo 10 h
+    expect(staleTimerHours(overnight, NOW, 24)).toBeNull();
+    expect(staleTimerHours(overnight, new Date('2026-01-15T16:40:00Z'), 4)).toBe(4);
+    expect(staleTimerHours(task({ id: 'p', is_active: false, active_since: null }), NOW)).toBeNull();
+    expect(DEFAULT_STALE_TIMER_HOURS).toBe(10);
+  });
+  it('normalizeStaleHours: entero 1–48 o el valor por defecto', () => {
+    expect(normalizeStaleHours(6)).toBe(6);
+    expect(normalizeStaleHours(48)).toBe(48);
+    for (const bad of [0, 49, 7.5, null, undefined, '10']) expect(normalizeStaleHours(bad)).toBe(10);
   });
   it('banner global después de las 21:00 CDMX solo si hay activas', () => {
     const active = [task({ id: 'a', is_active: true, active_since: '2026-01-16T05:00:00Z' })];

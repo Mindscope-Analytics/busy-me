@@ -86,7 +86,9 @@ export interface AppMockOptions {
   /** Filas de v_time_allocated: se devuelven para cualquier consulta (hoy o rango). */
   today?: { task_id: string; allocated_seconds: number; day?: string }[];
   /** Fila de profiles (ajustes). */
-  profile?: { fiscal_year_start_month: number };
+  profile?: { fiscal_year_start_month: number; forgotten_timer_hours?: number };
+  /** Filas de time_entries (detalle de tarea, corrección de un cronómetro olvidado). */
+  timeEntries?: unknown[];
 }
 
 export function createAppSupabaseMock(opts: AppMockOptions) {
@@ -97,6 +99,7 @@ export function createAppSupabaseMock(opts: AppMockOptions) {
     work_types: opts.workTypes ?? [],
     v_time_allocated: opts.today ?? [],
     profiles: opts.profile ? [opts.profile] : [],
+    time_entries: opts.timeEntries ?? [],
   };
   const session = opts.signedIn
     ? { user: { id: TEST_USER_ID, email: 'usuario@example.com' }, access_token: 't', refresh_token: 'r' }

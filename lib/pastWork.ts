@@ -159,6 +159,34 @@ export function validateTaskTimes(start: DraftMoment, end: DraftMoment, now: Dat
   return null;
 }
 
+export const TIMER_END_ERRORS = {
+  invalid: 'Revisa la fecha y la hora de fin.',
+  beforeStart: 'El fin debe ser posterior al inicio del tramo.',
+  future: 'El fin no puede estar en el futuro.',
+} as const;
+
+/**
+ * Fin propuesto al corregir un cronómetro olvidado (P-018): una hora después del inicio, en
+ * múltiplos de 5 min y nunca en el futuro. Es solo el punto de partida de los pickers.
+ */
+export function defaultTimerEnd(startIso: string, now: Date): DraftMoment {
+  const start = new Date(startIso).getTime();
+  // Techo a 5 min desde el inicio para que el fin propuesto siempre quede después de él.
+  const step = 5 * 60_000;
+  const proposed = Math.ceil((start + 3_600_000) / step) * step;
+  const end = new Date(Math.min(proposed, floorToStep(now).getTime()));
+  return { date: toBusinessDate(end), time: formatBusinessTime(end) };
+}
+
+/** Valida el fin elegido para un tramo abierto: posterior a su inicio y no en el futuro. */
+export function validateTimerEnd(startIso: string, end: DraftMoment, now: Date): string | null {
+  const e = momentToDate(end);
+  if (!e) return TIMER_END_ERRORS.invalid;
+  if (e.getTime() <= new Date(startIso).getTime()) return TIMER_END_ERRORS.beforeStart;
+  if (e.getTime() > now.getTime()) return TIMER_END_ERRORS.future;
+  return null;
+}
+
 /** Fin del último tramo (por orden de fin) como momento de negocio: valor por defecto del término. */
 export function lastEndMoment(entries: DraftEntry[]): DraftMoment | null {
   let best: { t: number; m: DraftMoment } | null = null;

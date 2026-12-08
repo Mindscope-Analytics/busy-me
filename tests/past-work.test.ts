@@ -1,5 +1,5 @@
 /** P-013: validaciones del formulario "Ya la hice" (espejo de register_past_task) y borradores. */
-import { defaultEntry, entryFromIso, entryToIso, entrySeconds, isLongEntry, lastEndMoment, LONG_ENTRY_SECONDS, longEntryQuestion, nextEntry, PAST_WORK_ERRORS, totalSeconds, validatePastWork, validateTaskTimes, withStartDate, type DraftEntry } from '../lib/pastWork';
+import { defaultTimerEnd, TIMER_END_ERRORS, validateTimerEnd, defaultEntry, entryFromIso, entryToIso, entrySeconds, isLongEntry, lastEndMoment, LONG_ENTRY_SECONDS, longEntryQuestion, nextEntry, PAST_WORK_ERRORS, totalSeconds, validatePastWork, validateTaskTimes, withStartDate, type DraftEntry } from '../lib/pastWork';
 
 // 2026-01-20 12:00 CDMX (UTC-6) = 18:00Z
 const now = new Date('2026-01-20T18:00:00Z');
@@ -95,5 +95,26 @@ describe('P-017: "Termina el día" sigue al inicio y los tramos largos avisan', 
   it('longEntryQuestion: pregunta por el tramo más largo o null', () => {
     expect(longEntryQuestion([e('2026-10-01', '09:00', '11:00'), e('2026-10-05', '09:00', '10:00')])).toBeNull();
     expect(longEntryQuestion([e('2026-10-01', '11:50', '12:50', { endDate: '2026-10-03' }), e('2026-10-05', '12:50', '13:50', { endDate: '2026-10-09' })])).toBe('Un tramo dura 97h 00m. ¿Es correcto?');
+  });
+});
+
+describe('corregir el fin de un cronómetro olvidado (P-018)', () => {
+  // Tramo abierto desde el 19 ene 16:03:27 CDMX (22:03:27Z); "ahora" = 20 ene 12:00 CDMX.
+  const start = '2026-01-19T22:03:27Z';
+  it('defaultTimerEnd: una hora después del inicio, en múltiplos de 5 min y posterior a él', () => {
+    expect(defaultTimerEnd(start, now)).toEqual({ date: '2026-01-19', time: '17:05' });
+    expect(validateTimerEnd(start, defaultTimerEnd(start, now), now)).toBeNull();
+  });
+  it('defaultTimerEnd: nunca en el futuro', () => {
+    // Abierto hace 20 min: el fin propuesto se queda en "ahora" redondeado hacia abajo.
+    expect(defaultTimerEnd('2026-01-20T17:40:00Z', now)).toEqual({ date: '2026-01-20', time: '12:00' });
+  });
+  it('validateTimerEnd: posterior al inicio, no en el futuro, formato válido', () => {
+    expect(validateTimerEnd(start, { date: '2026-01-19', time: '18:30' }, now)).toBeNull();
+    expect(validateTimerEnd(start, { date: '2026-01-20', time: '12:00' }, now)).toBeNull();
+    expect(validateTimerEnd(start, { date: '2026-01-19', time: '16:03' }, now)).toBe(TIMER_END_ERRORS.beforeStart);
+    expect(validateTimerEnd(start, { date: '2026-01-18', time: '18:00' }, now)).toBe(TIMER_END_ERRORS.beforeStart);
+    expect(validateTimerEnd(start, { date: '2026-01-20', time: '12:01' }, now)).toBe(TIMER_END_ERRORS.future);
+    expect(validateTimerEnd(start, { date: '2026-01-20', time: '25:00' }, now)).toBe(TIMER_END_ERRORS.invalid);
   });
 });

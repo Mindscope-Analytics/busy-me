@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button, Banner } from '@/components/ui';
-import { forgottenCutoff, forgottenTimers, isLateEveningWithActive } from '@/lib/board';
+import { forgottenCutoff, forgottenTimers, isLateEveningWithActive, staleTimerHours } from '@/lib/board';
 import * as q from '@/lib/queries';
 import { formatBusinessTime, toBusinessDate } from '@/lib/time';
 import type { BoardTask } from '@/lib/types';
@@ -10,12 +10,14 @@ import type { BoardTask } from '@/lib/types';
  *  · por tarea, a las 4 h activa: "¿Sigues en esto?" [Seguir] [Cortar a las HH:mm]
  *  · global, después de las 21:00 (America/Mexico_City) con activas: [Pausar todas] [Seguir]
  * "Seguir" descarta el aviso para ese tramo (tarea + active_since) o para esa noche.
+ * Pasado el umbral de olvido (`staleHours`, 10 h por defecto) el aviso por tarea cede el lugar al
+ * de la propia tarjeta activa, que no se descarta y ofrece corregir la hora de fin (P-018).
  */
-export function TimerBanners({ active, now, act }: { active: BoardTask[]; now: Date; act: (fn: () => Promise<unknown>) => Promise<boolean> }) {
+export function TimerBanners({ active, now, act, staleHours }: { active: BoardTask[]; now: Date; act: (fn: () => Promise<unknown>) => Promise<boolean>; staleHours?: number }) {
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const dismiss = (key: string) => setDismissed((s) => new Set(s).add(key));
 
-  const forgotten = forgottenTimers(active, now).filter((t) => !dismissed.has(`${t.id}:${t.active_since}`));
+  const forgotten = forgottenTimers(active, now).filter((t) => !dismissed.has(`${t.id}:${t.active_since}`) && staleTimerHours(t, now, staleHours) === null);
   const lateKey = `late:${toBusinessDate(now)}`; // la "noche" se corta a la medianoche de la CDMX, no del dispositivo
   const late = isLateEveningWithActive(active, now) && !dismissed.has(lateKey);
 

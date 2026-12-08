@@ -5,6 +5,7 @@ import { ScreenShell } from '@/components/ScreenShell';
 import { AreaChip, Button, Card, Empty, FieldLabel, IconButton, Input, SectionHeader, Select, SettingRow, Switch } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { useBoard } from '@/hooks/useBoard';
+import { STALE_TIMER_HOUR_OPTIONS } from '@/lib/board';
 import { confirmAsync } from '@/lib/confirm';
 import { MONTHS_ES } from '@/lib/calendar';
 import * as q from '@/lib/queries';
@@ -13,8 +14,9 @@ import { useIsDesktop } from '@/theme/responsive';
 import { AREA_PALETTE, colors, fonts, type } from '@/theme/tokens';
 
 const MONTH_OPTIONS = MONTHS_ES.map((name, i) => ({ id: String(i + 1), name }));
+const staleOption = (h: number) => ({ id: String(h), name: `${h} horas` });
 
-/** Ajustes: CRUD de áreas (nombre, color, track_by_type), solicitantes y tipos por área; mes de inicio del año fiscal (P-017). */
+/** Ajustes: CRUD de áreas (nombre, color, track_by_type), solicitantes y tipos por área; mes de inicio del año fiscal (P-017); umbral del aviso de cronómetro olvidado (P-018). */
 export default function SettingsScreen() {
   const desktop = useIsDesktop();
   const { user, signOut } = useAuth();
@@ -22,6 +24,8 @@ export default function SettingsScreen() {
   const [selected, setSelected] = useState<string | null>(null);
   const [newAreaName, setNewAreaName] = useState('');
   const area = catalogs.areas.find((a) => a.id === selected) ?? catalogs.areas[0];
+  // Un valor guardado fuera de la lista (la base acepta 1–48) también se muestra.
+  const staleOptions = [...new Set([...STALE_TIMER_HOUR_OPTIONS, settings.staleTimerHours])].sort((a, b) => a - b).map(staleOption);
 
   async function addArea() {
     const ok = await act(() => q.createArea({ name: newAreaName, color: AREA_PALETTE[catalogs.areas.length % AREA_PALETTE.length], track_by_type: false }));
@@ -64,6 +68,14 @@ export default function SettingsScreen() {
         <Card padding={14} style={styles.editor}>
           <Select label="Mes en que empieza el año fiscal" value={String(settings.fiscalStartMonth)} options={MONTH_OPTIONS} onChange={(id) => id && void act(() => q.updateFiscalStartMonth(Number(id)))} testID="fiscal-start-month" />
           <Text style={type.caption}>Define los trimestres de «Q actual» en Completadas. Con octubre, Q1 va de octubre a diciembre y el año fiscal toma el nombre del año en que termina.</Text>
+        </Card>
+      </View>
+
+      <View style={styles.section}>
+        <SectionHeader title="Cronómetro" />
+        <Card padding={14} style={styles.editor}>
+          <Select label="Avisar si un cronómetro lleva abierto" value={String(settings.staleTimerHours)} options={staleOptions} onChange={(id) => id && void act(() => q.updateStaleTimerHours(Number(id)))} testID="stale-timer-hours" />
+          <Text style={type.caption}>La tarjeta de la tarea activa pregunta «¿lo dejaste prendido?» y deja corregir la hora de fin. Por defecto, 10 horas.</Text>
         </Card>
       </View>
 

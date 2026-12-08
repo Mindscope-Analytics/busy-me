@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { supabase } from '@/lib/supabase';
 import { isValidYmd } from '@/lib/time';
 import { AREA_PALETTE } from '@/theme/tokens';
-import type { TodayRow } from '@/lib/board';
+import { DEFAULT_STALE_TIMER_HOURS, normalizeStaleHours, type TodayRow } from '@/lib/board';
 import { DEFAULT_FISCAL_START_MONTH, normalizeStartMonth } from '@/lib/fiscal';
 import type { AllocRow } from '@/lib/report';
 import type { Area, BoardTask, Project, Requester, TimeAllocated, TimeEntry, WorkType } from '@/lib/types';
@@ -81,9 +81,12 @@ export async function fetchAllocatedRange(from: string, to: string): Promise<All
 export interface UserSettings {
   /** Mes (1–12) en que empieza el año fiscal; 10 = octubre. */
   fiscalStartMonth: number;
+  /** Horas con el cronómetro abierto a partir de las cuales la tarjeta activa avisa (1–48; 10 por defecto). */
+  staleTimerHours: number;
 }
-export const DEFAULT_SETTINGS: UserSettings = { fiscalStartMonth: DEFAULT_FISCAL_START_MONTH };
+export const DEFAULT_SETTINGS: UserSettings = { fiscalStartMonth: DEFAULT_FISCAL_START_MONTH, staleTimerHours: DEFAULT_STALE_TIMER_HOURS };
 const monthSchema = z.number().int().min(1).max(12);
+const staleHoursSchema = z.number().int().min(1).max(48);
 
 async function sessionUserId(): Promise<string> {
   const { data } = await supabase.auth.getSession();
@@ -92,8 +95,13 @@ async function sessionUserId(): Promise<string> {
 
 /** Ajustes del perfil propio, filtrado por el id de sesión (un admin lee todas las filas). Sin fila → defaults. */
 export async function fetchSettings(): Promise<UserSettings> {
-  const rows = unwrap(await supabase.from('profiles').select('fiscal_year_start_month').eq('id', await sessionUserId()).limit(1)) as { fiscal_year_start_month: number | null }[];
-  return { fiscalStartMonth: normalizeStartMonth(rows[0]?.fiscal_year_start_month) };
+  const rows = unwrap(await supabase.from('profiles').select('fiscal_year_start_month,forgotten_timer_hours').eq('id', await sessionUserId()).limit(1)) as { fiscal_year_start_month: number | null; forgotten_timer_hours?: number | null }[];
+  return { fiscalStartMonth: normalizeStartMonth(rows[0]?.fiscal_year_start_month), staleTimerHours: normalizeStaleHours(rows[0]?.forgotten_timer_hours) };
+}
+
+export async function updateStaleTimerHours(hours: number): Promise<void> {
+  const h = staleHoursSchema.parse(hours);
+  unwrap(await supabase.from('profiles').update({ forgotten_timer_hours: h }).eq('id', await sessionUserId()));
 }
 
 export async function updateFiscalStartMonth(month: number): Promise<void> {
