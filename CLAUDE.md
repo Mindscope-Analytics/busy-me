@@ -62,7 +62,7 @@ Hay **dos** stacks locales de Supabase y solo uno es tuyo:
 | Workdir | la raíz del repo | `~/.busyme-personal` (fuera del repo) |
 | `project_id` | `busy_me` | `busy-me-personal` |
 | Puertos | 5432x | **4432x** (API 44321, DB 44322, Mailpit 44324) |
-| Lo tocan | tests, e2e, `supabase db reset` | solo `scripts/personal.sh` (`up`, `down`, `backup`, `restore`, `status`, `app`) |
+| Lo tocan | tests, e2e, `supabase db reset` | solo `scripts/personal.sh` (`up`, `down`, `backup`, `restore`, `status`, `app`, `stop-web`) y `scripts/autostart.sh`, que llama a `personal.sh app` |
 
 - **Nunca** `supabase db reset`, `supabase stop --no-backup`, `docker rm`/`volume rm`, `truncate`,
   `drop` ni `delete from` contra el stack personal (workdir `~/.busyme-personal`, `project_id`
@@ -72,7 +72,11 @@ Hay **dos** stacks locales de Supabase y solo uno es tuyo:
   no se leen, no se copian al repo ni a los MDs. La deny-list y el guard lo impiden.
 - Tests y e2e corren solo contra el stack de desarrollo (raíz del repo). Un stack temporal
   (`$TMPDIR/busyme-*`, puertos 4532x/4632x) sí se puede destruir: lo hace `stack_destroy`.
-- Detalles y pasos de Tailscale: `docs/uso-personal-local.md` y ADR-0010.
+- El servidor web del uso personal va siempre en el puerto 8090: nunca en otro. Si ya hay uno de
+  Busy Me se reutiliza; un proceso ajeno en ese puerto no se toca (ADR-0013).
+- El arranque automático nunca ejecuta `wsl --shutdown`.
+- Detalles y pasos de Tailscale y del arranque automático: `docs/uso-personal-local.md`, ADR-0010
+  y ADR-0013.
 
 ## Reglas verificables (heredadas de la Factory)
 

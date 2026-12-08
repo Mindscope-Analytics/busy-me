@@ -26,9 +26,19 @@ TMP_BASE="${TMPDIR:-/tmp}"
 DATA_TABLES_ORDER=(public.profiles public.areas public.requesters public.work_types public.projects public.tasks public.time_entries)
 AUTH_TABLES=(auth.users auth.identities)
 
-DOCKER_DESKTOP_EXE="/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe"
-WIN_CMD_EXE="/mnt/c/Windows/System32/cmd.exe"
+# Rutas de Windows vistas desde WSL. Las variables BUSYME_* permiten sustituirlas en las pruebas.
+DOCKER_DESKTOP_EXE="${BUSYME_DOCKER_DESKTOP_EXE:-/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe}"
+DOCKER_DESKTOP_APP_WIN='C:\Program Files\Docker\Docker\Docker Desktop.exe'
+WIN_CMD_EXE="${BUSYME_WIN_CMD_EXE:-/mnt/c/Windows/System32/cmd.exe}"
 WIN_CURL_EXE="/mnt/c/Windows/System32/curl.exe"
+WIN_TASKLIST_EXE="${BUSYME_WIN_TASKLIST_EXE:-/mnt/c/Windows/System32/tasklist.exe}"
+WIN_POWERSHELL_EXE="${BUSYME_WIN_POWERSHELL_EXE:-/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe}"
+
+# Arranque automático (P-018): log por día en C:\Claude\BusyMe\logs y espera de Docker al iniciar sesión.
+LOG_DIR_DEFAULT="/mnt/c/Claude/BusyMe/logs"
+LOG_KEEP=14
+DOCKER_BOOT_LIMIT=300        # segundos máximos esperando a Docker en el arranque automático
+WSL_INTEGRATION_GRACE=60     # Docker responde en Windows pero no en WSL durante este tiempo → integración caída
 
 log()  { printf '▸ %s\n' "$*" >&2; }
 warn() { printf '⚠ %s\n' "$*" >&2; }
@@ -83,6 +93,90 @@ ensure_docker() {
   die "Docker sigue sin responder. Abre Docker Desktop en Windows y vuelve a intentar."
 }
 
+# ── Docker al iniciar sesión (arranque automático, P-018) ─────────────────────
+# Reloj y espera sustituibles en las pruebas (scripts/test-personal.sh).
+_boot_now() { printf '%s' "$SECONDS"; }
+_boot_sleep() { sleep "$1"; }
+# El motor de Docker visto desde Windows (docker.exe habla con el motor por named pipe, sin pasar por WSL).
+docker_win_ok() { [ -x "$DOCKER_DESKTOP_EXE" ] && timeout 20 "$DOCKER_DESKTOP_EXE" info >/dev/null 2>&1; }
+docker_desktop_running() {
+  [ -x "$WIN_TASKLIST_EXE" ] && "$WIN_TASKLIST_EXE" /FI "IMAGENAME eq Docker Desktop.exe" /NH 2>/dev/null | grep -qi 'Docker Desktop.exe'
+}
+# Abre Docker Desktop sin esperar (no depende de "Start Docker Desktop when you sign in").
+docker_desktop_start() {
+  [ -x "$DOCKER_DESKTOP_EXE" ] || return 0
+  ( timeout 120 "$DOCKER_DESKTOP_EXE" desktop start >/dev/null 2>&1 \
+      || { [ -x "$WIN_CMD_EXE" ] && cd /mnt/c 2>/dev/null && "$WIN_CMD_EXE" /c start "" "$DOCKER_DESKTOP_APP_WIN" >/dev/null 2>&1; } ) &
+}
+# 0 si el motor (visto desde Windows) no tiene contenedores corriendo: reiniciarlo no interrumpe nada.
+docker_win_idle() {
+  local out; out="$(timeout 20 "$DOCKER_DESKTOP_EXE" ps -q 2>/dev/null)" || return 1
+  [ -z "$(printf '%s' "$out" | tr -d '[:space:]')" ]
+}
+docker_desktop_restart() { timeout 300 "$DOCKER_DESKTOP_EXE" desktop restart --timeout 240 >/dev/null 2>&1 || true; }
+
+# wait_docker_boot [límite en s] → espera con pausas crecientes (2, 4, 8… tope 30 s) a que Docker
+# responda DENTRO de WSL. Devuelve:
+#   0  Docker listo.
+#   1  Docker no arrancó dentro del límite.
+#   2  Docker responde en Windows pero no en WSL: la integración WSL de Docker Desktop quedó caída
+#      (el error "WSL integration with distro … unexpectedly stopped"). Arreglo manual.
+# Si Docker Desktop no está abierto lo inicia una vez. Ante la integración caída reinicia Docker
+# Desktop UNA vez y solo si no hay contenedores corriendo. Nunca ejecuta `wsl --shutdown`: mataría
+# esta distro (y este script) y todo lo que la persona tenga abierto en WSL.
+wait_docker_boot() {
+  local limit="${1:-$DOCKER_BOOT_LIMIT}" t0 now delay=2 started=0 restarted=0 win_since=""
+  t0="$(_boot_now)"
+  while :; do
+    docker_ok && return 0
+    now=$(( $(_boot_now) - t0 ))
+    if docker_win_ok; then
+      if [ -z "$win_since" ]; then win_since="$now"; log "Docker ya responde en Windows; esperando la integración con WSL…"; fi
+      if [ $(( now - win_since )) -ge "$WSL_INTEGRATION_GRACE" ]; then
+        if [ "$restarted" = 0 ] && docker_win_idle; then
+          warn "La integración WSL de Docker no responde tras ${WSL_INTEGRATION_GRACE}s; reinicio Docker Desktop una vez (no hay contenedores corriendo)…"
+          restarted=1; win_since=""; limit=$(( limit + 180 ))
+          docker_desktop_restart
+          continue
+        fi
+        return 2
+      fi
+    elif [ "$started" = 0 ] && ! docker_desktop_running; then
+      log "Docker Desktop no está abierto; lo inicio…"
+      started=1; docker_desktop_start
+    fi
+    if [ "$now" -ge "$limit" ]; then [ -n "$win_since" ] && return 2; return 1; fi
+    log "Docker aún no responde en WSL (${now}s de ${limit}s); reintento en ${delay}s."
+    _boot_sleep "$delay"
+    delay=$(( delay * 2 )); [ "$delay" -gt 30 ] && delay=30
+  done
+}
+
+# ── Logs del arranque automático ──────────────────────────────────────────────
+log_dir() { printf '%s' "${BUSYME_LOG_DIR:-$LOG_DIR_DEFAULT}"; }
+log_name() { printf 'busyme-%s.log' "$(TZ=America/Mexico_City date +%Y%m%d)"; }
+# rotate_logs <dir> <conservar>: borra los busyme-AAAAMMDD.log más antiguos (orden por nombre = fecha).
+rotate_logs() {
+  local dir="$1" keep="$2" f
+  ls -1 "$dir"/busyme-[0-9]*.log 2>/dev/null | sort | head -n -"$keep" | while IFS= read -r f; do rm -f -- "$f"; done
+}
+
+# notify_windows <título> <texto> [segundos; 0 = hasta que la cierren]: ventana de aviso en Windows
+# (WScript.Shell.Popup desde PowerShell con -Command: no depende de la ExecutionPolicy). No bloquea.
+# El texto viaja por variables de entorno (WSLENV), sin comillas que escapar.
+notify_windows() {
+  local title="$1" text="$2" secs="${3:-0}"
+  if [ -n "${BUSYME_NOTIFY_CMD:-}" ]; then "$BUSYME_NOTIFY_CMD" "$title" "$text" || true; return 0; fi
+  [ -x "$WIN_POWERSHELL_EXE" ] || return 0
+  ( cd /mnt/c 2>/dev/null || true
+    BUSYME_NOTIFY_TITLE="$title" BUSYME_NOTIFY_TEXT="$text" BUSYME_NOTIFY_SECS="$secs" \
+    WSLENV="BUSYME_NOTIFY_TITLE:BUSYME_NOTIFY_TEXT:BUSYME_NOTIFY_SECS${WSLENV:+:$WSLENV}" \
+    "$WIN_POWERSHELL_EXE" -NoProfile -NonInteractive -Command \
+      '(New-Object -ComObject WScript.Shell).Popup($env:BUSYME_NOTIFY_TEXT, [int]$env:BUSYME_NOTIFY_SECS, $env:BUSYME_NOTIFY_TITLE, 4144) | Out-Null' \
+      >/dev/null 2>&1 & )
+  return 0
+}
+
 # ── Node / pnpm ───────────────────────────────────────────────────────────────
 # `Busy Me.cmd` entra por `wsl -e bash -lc`: en un shell no interactivo .bashrc retorna antes de
 # cargar nvm y `pnpm` no está en el PATH (P-016). Si falta, carga nvm (NVM_DIR o ~/.nvm) con su
@@ -117,6 +211,52 @@ port_listeners() {
   local port="$1"
   command -v ss >/dev/null 2>&1 || return 0
   ss -Hltn 2>/dev/null | awk -v p=":$port" '{ n = length(p); if (substr($4, length($4) - n + 1) == p) print $4 }'
+}
+# port_listener_pids <puerto> → PIDs (uno por línea) que escuchan TCP en ese puerto. `ss -p` solo
+# muestra el PID de procesos del mismo usuario: puerto ocupado sin PID = proceso ajeno.
+port_listener_pids() {
+  local port="$1"
+  command -v ss >/dev/null 2>&1 || return 0
+  ss -Hltnp 2>/dev/null | awk -v p=":$port" '{ n = length(p); if (substr($4, length($4) - n + 1) == p) print }' \
+    | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u
+}
+# pid_listens_on <pid> <puerto> → 0 si ESE proceso es quien escucha en el puerto.
+pid_listens_on() { port_listener_pids "$2" | grep -qx "$1"; }
+proc_cmdline() { [ -r "/proc/$1/cmdline" ] && tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null; }
+proc_cwd() { readlink "/proc/$1/cwd" 2>/dev/null; }
+# is_busyme_web_cmd <línea de comando> <cwd> <puerto> → 0 si es el servidor web de Busy Me de ESTE
+# repo: `serve dist-personal -l tcp://127.0.0.1:<puerto>` con el repo como directorio de trabajo.
+is_busyme_web_cmd() {
+  local cmd="$1 " cwd="$2" port="$3"
+  [ -n "$cwd" ] && [ "$cwd" = "$REPO_ROOT" ] || return 1
+  case "$cmd" in *serve*" dist-personal "*" tcp://127.0.0.1:$port "*) return 0 ;; esac
+  return 1
+}
+# web_port_owner <puerto> → "free" | "busyme <pid>" | "foreign <pid o ?> <comando>"
+web_port_owner() {
+  local port="$1" pids pid
+  if [ -z "$(port_listeners "$port")" ]; then printf 'free'; return 0; fi
+  pids="$(port_listener_pids "$port")"
+  for pid in $pids; do
+    if is_busyme_web_cmd "$(proc_cmdline "$pid")" "$(proc_cwd "$pid")" "$port"; then printf 'busyme %s' "$pid"; return 0; fi
+  done
+  pid="$(printf '%s\n' "$pids" | head -1)"
+  if [ -n "$pid" ]; then printf 'foreign %s %s' "$pid" "$(proc_cmdline "$pid" | cut -c1-140)"
+  else printf 'foreign ? (proceso de otro usuario)'; fi
+}
+# stop_busyme_web <puerto> → detiene SOLO una instancia propia verificada (nunca un proceso ajeno).
+# 0 = detenida o no había nada; 1 = no soltó el puerto; 2 = el puerto es de otro programa.
+stop_busyme_web() {
+  local port="$1" owner i
+  owner="$(web_port_owner "$port")"
+  case "$owner" in
+    free) return 0 ;;
+    "busyme "*)
+      kill "${owner#busyme }" 2>/dev/null || true
+      for i in $(seq 1 40); do [ -z "$(port_listeners "$port")" ] && return 0; sleep 0.25; done
+      return 1 ;;
+    *) return 2 ;;
+  esac
 }
 # wait_http <url> [intentos] → 0 cuando la URL responde (0.5 s entre intentos).
 wait_http() {

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # test-personal.sh — Pruebas sin Docker de scripts/lib/stack.sh y scripts/personal.sh:
 # puertos, guardas anti-reset del stack personal, rotación de respaldos, parseo y transformación
-# de dumps (remapeo de user_id para la nube) y config generada. Uso: bash scripts/test-personal.sh
+# de dumps (remapeo de user_id para la nube), config generada, puerto web ocupado, espera de
+# Docker y arranque automático (P-018). Uso: bash scripts/test-personal.sh
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
@@ -157,6 +158,119 @@ check "personal.sh verifica el bind con ss antes de abrir el navegador" 1 "$(gre
 echo "Windows:"
 check "Busy Me.cmd ejecuta personal.sh app en WSL (sin depender de .bashrc)" 1 "$(grep -c 'wsl -e bash -lc "cd ~/Claude/projects/busy-me && BUSYME_OPEN_BROWSER=1 bash scripts/personal.sh app"' "$ROOT/scripts/windows/Busy Me.cmd")"
 check "Busy Me.cmd con finales CRLF" 1 "$(grep -c $'^title Busy Me\r$' "$ROOT/scripts/windows/Busy Me.cmd")"
+
+check "Busy Me.cmd sigue abriendo el navegador solo en el arranque manual" 0 "$(grep -c 'BUSYME_OPEN_BROWSER=1' "$ROOT/scripts/autostart.sh" "$ROOT/scripts/windows/Busy Me - inicio automatico.cmd" | awk -F: '{s+=$NF} END {print s+0}')"
+for f in "Busy Me - inicio automatico.cmd" "Busy Me - detener.cmd" "Busy Me - ver log.cmd" install-autostart.ps1 uninstall-autostart.ps1; do
+  check "$f: solo ASCII (PowerShell 5.1 y cmd leen sin BOM como ANSI)" 0 "$(LC_ALL=C grep -c '[^[:print:][:space:]]' "$ROOT/scripts/windows/$f")"
+  check "$f: finales CRLF en todas las líneas" 0 "$(grep -cv $'\r$' "$ROOT/scripts/windows/$f")"
+done
+check "inicio automatico.cmd ejecuta autostart.sh en WSL" 1 "$(grep -c 'wsl.exe -e bash -lc "cd ~/Claude/projects/busy-me && exec bash scripts/autostart.sh"' "$ROOT/scripts/windows/Busy Me - inicio automatico.cmd")"
+check "detener.cmd llama a personal.sh stop-web" 1 "$(grep -c 'bash scripts/personal.sh stop-web' "$ROOT/scripts/windows/Busy Me - detener.cmd")"
+check "el lanzador automático se instala en LOCALAPPDATA (carpeta solo del usuario), no en la compartida" "1 0" "$(grep -c "AutoDir = (Join-Path \$env:LOCALAPPDATA 'BusyMe')" "$ROOT/scripts/windows/install-autostart.ps1") $(grep -c "auto = Join-Path \$InstallDir" "$ROOT/scripts/windows/install-autostart.ps1")"
+check "ver log.cmd no interpola nombres de archivo (ni %LAST% ni for /f)" 0 "$(grep -ciE '%LAST%|for /f' "$ROOT/scripts/windows/Busy Me - ver log.cmd")"
+check "ver log.cmd solo abre busyme-AAAAMMDD.log por variable de entorno" 1 "$(grep -c 'LiteralPath \$env:BUSYME_LOGDIR .*busyme-\\d{8}' "$ROOT/scripts/windows/Busy Me - ver log.cmd")"
+check "install-autostart.ps1 usa la carpeta Inicio del usuario (sin admin)" 1 "$(grep -c "GetFolderPath('Startup')" "$ROOT/scripts/windows/install-autostart.ps1")"
+check "los .ps1 no piden elevación ni tocan HKLM ni tareas programadas" 0 "$(grep -ciE 'RunAs|HKLM|Register-ScheduledTask|schtasks' "$ROOT/scripts/windows/install-autostart.ps1" "$ROOT/scripts/windows/uninstall-autostart.ps1" | awk -F: '{s+=$NF} END {print s+0}')"
+check "uninstall nunca borra carpetas (ni backups ni logs)" 0 "$(grep -ciE 'Remove-Item.*(Recurse|backups|logs)' "$ROOT/scripts/windows/uninstall-autostart.ps1")"
+check "ningún script ejecuta wsl.exe (jamás 'wsl --shutdown' automático)" 0 "$(grep -c 'wsl\.exe' "$ROOT/scripts/autostart.sh" "$ROOT/scripts/lib/stack.sh" "$ROOT/scripts/personal.sh" | awk -F: '{s+=$NF} END {print s+0}')"
+
+echo "Puerto web ocupado (P-018):"
+check "personal.sh pide a serve no cambiar de puerto (--no-port-switching)" 1 "$(grep -c -- '-s -n --no-port-switching' "$ROOT/scripts/personal.sh")"
+check "personal.sh exige que su proceso sea quien escucha en el puerto (serve 14 ignora la opción)" 1 "$(grep -c '! pid_listens_on "\$pid" "\$WEB_PORT"' "$ROOT/scripts/personal.sh")"
+REAL_ROOT="$REPO_ROOT"; REPO_ROOT="$T/repo"; mkdir -p "$REPO_ROOT/dist-personal"
+SERVE_CMD="node $REPO_ROOT/node_modules/.pnpm/serve@14/node_modules/serve/build/main.js dist-personal -l tcp://127.0.0.1:8090 -s -n"
+check "serve de este repo en ese puerto → es Busy Me" 0 "$(is_busyme_web_cmd "$SERVE_CMD" "$REPO_ROOT" 8090; echo $?)"
+check "mismo comando en otro directorio → ajeno" 1 "$(is_busyme_web_cmd "$SERVE_CMD" "$T/otro" 8090; echo $?)"
+check "serve en otro puerto (80901) → ajeno" 1 "$(is_busyme_web_cmd "${SERVE_CMD/8090/80901}" "$REPO_ROOT" 8090; echo $?)"
+check "serve de otra carpeta (dist) → ajeno" 1 "$(is_busyme_web_cmd "${SERVE_CMD/dist-personal/dist}" "$REPO_ROOT" 8090; echo $?)"
+check "otro programa en el repo → ajeno" 1 "$(is_busyme_web_cmd "python3 -m http.server 8090" "$REPO_ROOT" 8090; echo $?)"
+check "sin cwd legible → ajeno" 1 "$(is_busyme_web_cmd "$SERVE_CMD" "" 8090; echo $?)"
+if command -v ss >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then
+  free_port() { python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])'; }
+  wait_listen() { local i; for i in $(seq 1 40); do [ -n "$(port_listeners "$1")" ] && return 0; sleep 0.1; done; return 1; }
+  # Doble de `serve`: mismo nombre y argumentos, escucha en el puerto del argumento -l.
+  cat > "$REPO_ROOT/serve" <<'PY'
+import http.server, sys
+port = int(sys.argv[3].rsplit(":", 1)[1])
+http.server.HTTPServer(("127.0.0.1", port), http.server.SimpleHTTPRequestHandler).serve_forever()
+PY
+  P1="$(free_port)"
+  check "puerto libre → free" "free" "$(web_port_owner "$P1")"
+  ( cd "$REPO_ROOT" && exec python3 serve dist-personal -l "tcp://127.0.0.1:$P1" -s -n ) >/dev/null 2>&1 & OWN=$!
+  wait_listen "$P1"
+  check "instancia propia → busyme <pid>" "busyme $OWN" "$(web_port_owner "$P1")"
+  P2="$(free_port)"
+  ( cd "$T" && exec python3 -m http.server "$P2" --bind 127.0.0.1 ) >/dev/null 2>&1 & FOREIGN=$!
+  wait_listen "$P2"
+  check "otro programa → foreign <pid>" "foreign $FOREIGN" "$(web_port_owner "$P2" | cut -d' ' -f1,2)"
+  check "pid_listens_on: el proceso que escucha en el puerto → sí" 0 "$(pid_listens_on "$OWN" "$P1"; echo $?)"
+  check "pid_listens_on: otro proceso (serve se fue a otro puerto) → no" 1 "$(pid_listens_on "$OWN" "$P2"; echo $?)"
+  check "stop_busyme_web no toca un programa ajeno (código 2)" 2 "$(stop_busyme_web "$P2"; echo $?)"
+  check "el programa ajeno sigue vivo" 0 "$(kill -0 "$FOREIGN" 2>/dev/null; echo $?)"
+  check "stop_busyme_web detiene la instancia propia" 0 "$(stop_busyme_web "$P1"; echo $?)"
+  check "el puerto queda libre" "free" "$(web_port_owner "$P1")"
+  check "stop_busyme_web con el puerto libre → 0" 0 "$(stop_busyme_web "$P1"; echo $?)"
+  kill "$FOREIGN" "$OWN" 2>/dev/null; wait "$FOREIGN" "$OWN" 2>/dev/null
+else
+  echo "  skip  pruebas con puertos reales (faltan ss o python3)"
+fi
+REPO_ROOT="$REAL_ROOT"
+
+echo "Espera de Docker al iniciar sesión (P-018):"
+# Reloj y dobles: cada escenario define cuándo responde Docker en WSL y en Windows.
+boot() { # <wsl_ok_desde_s|never> <win_ok_desde_s|never> <desktop_abierto 0|1> <sin_contenedores 0|1> [límite] → "rc sleeps… | started=N restarted=N"
+  local wsl_at="$1" win_at="$2" open="$3" idle="$4" limit="${5:-300}"
+  CLOCK=0; SLEEPS=""; STARTED=0; RESTARTED=0
+  _boot_now() { printf '%s' "$CLOCK"; }
+  _boot_sleep() { CLOCK=$((CLOCK + $1)); SLEEPS="$SLEEPS $1"; }
+  docker_ok() { [ "$wsl_at" != never ] && [ "$CLOCK" -ge "$wsl_at" ]; }
+  docker_win_ok() { [ "$win_at" != never ] && [ "$CLOCK" -ge "$win_at" ]; }
+  docker_desktop_running() { [ "$open" = 1 ]; }
+  docker_desktop_start() { STARTED=$((STARTED + 1)); }
+  docker_win_idle() { [ "$idle" = 1 ]; }
+  docker_desktop_restart() { RESTARTED=$((RESTARTED + 1)); CLOCK=$((CLOCK + 60)); }
+  wait_docker_boot "$limit" 2>/dev/null; local rc=$?
+  printf '%s%s | started=%s restarted=%s' "$rc" "$SLEEPS" "$STARTED" "$RESTARTED"
+}
+check "Docker ya responde → 0 sin esperar" "0 | started=0 restarted=0" "$(boot 0 0 1 1)"
+check "responde a los 14 s → pausas crecientes 2, 4, 8" "0 2 4 8 | started=0 restarted=0" "$(boot 14 10 1 1)"
+check "Docker Desktop cerrado → lo inicia una sola vez" "0 2 4 8 16 30 | started=1 restarted=0" "$(boot 60 50 0 1)"
+check "nunca arranca → 1 al llegar al límite; pausas con tope de 30 s" "1 2 4 8 16 30 30 30 | started=1 restarted=0" "$(boot never never 0 1 120)"
+check "Windows sí, WSL no, sin contenedores → reinicia Docker UNA vez y luego 2" "2 2 4 8 16 30 30 30 | started=0 restarted=1" "$(boot never 0 1 1)"
+check "Windows sí, WSL no, con contenedores corriendo → 2 sin reiniciar nada" "2 2 4 8 16 30 | started=0 restarted=0" "$(boot never 0 1 0)"
+check "la integración vuelve tras el reinicio → 0" "0 2 4 8 16 30 | started=0 restarted=1" "$(boot 100 0 1 1)"
+check "integración lenta pero dentro de la gracia (60 s) → 0 sin reiniciar" "0 2 4 8 16 30 | started=0 restarted=0" "$(boot 55 0 1 1)"
+. "$ROOT/scripts/lib/stack.sh" # restaura las funciones reales
+
+echo "Logs y arranque automático (P-018):"
+mkdir -p "$T/logs"
+for i in $(seq 1 20); do printf 'x' > "$T/logs/busyme-202611$(printf %02d "$i").log"; done
+printf 'x' > "$T/logs/autostart-windows.log"
+rotate_logs "$T/logs" 14
+check "rotate_logs conserva 14" 14 "$(ls "$T/logs"/busyme-*.log | wc -l)"
+check "rotate_logs conserva el más nuevo y borra el más viejo" "1 0" "$([ -f "$T/logs/busyme-20261120.log" ] && echo 1 || echo 0) $([ -f "$T/logs/busyme-20261101.log" ] && echo 1 || echo 0)"
+check "rotate_logs no toca el log del lanzador de Windows" 1 "$([ -f "$T/logs/autostart-windows.log" ] && echo 1 || echo 0)"
+check "log_name con formato" 1 "$(log_name | grep -cE '^busyme-[0-9]{8}\.log$')"
+mkdir -p "$T/fakebin-ok" "$T/fakebin-down"
+printf '#!/bin/sh\nexit 0\n' > "$T/fakebin-ok/docker"; printf '#!/bin/sh\nexit 1\n' > "$T/fakebin-down/docker"
+printf '#!/bin/sh\necho "app BUSYME_OPEN_BROWSER=$BUSYME_OPEN_BROWSER quiet=$BUSYME_SERVE_QUIET"\nexit "${FAKE_APP_RC:-0}"\n' > "$T/fake-app"
+printf '#!/bin/sh\nprintf "%%s\\n%%s\\n" "$1" "$2" >> "%s/notified"\n' "$T" > "$T/fake-notify"
+chmod +x "$T/fakebin-ok/docker" "$T/fakebin-down/docker" "$T/fake-app" "$T/fake-notify"
+autostart() { # <bin de docker> [VAR=valor…] → código de salida; log en $T/alog, avisos en $T/notified
+  local bin="$1"; shift; rm -rf "$T/alog" "$T/notified"
+  env PATH="$bin:$PATH" BUSYME_LOG_DIR="$T/alog" BUSYME_APP_CMD="$T/fake-app" BUSYME_NOTIFY_CMD="$T/fake-notify" \
+    BUSYME_DOCKER_DESKTOP_EXE="$T/no-docker.exe" BUSYME_WIN_TASKLIST_EXE="$T/no-tasklist.exe" BUSYME_WIN_CMD_EXE="$T/no-cmd.exe" \
+    BUSYME_DOCKER_BOOT_LIMIT=0 "$@" bash "$ROOT/scripts/autostart.sh" >/dev/null 2>&1
+  echo $?
+}
+check "autostart: Docker listo → ejecuta la app y termina en 0" 0 "$(autostart "$T/fakebin-ok")"
+check "autostart: log del día con hora; no abre el navegador y no registra peticiones" 1 "$(grep -cE '^[0-9]{2}:[0-9]{2}:[0-9]{2} app BUSYME_OPEN_BROWSER=0 quiet=1$' "$T/alog/$(log_name)")"
+check "autostart: sin fallo no hay aviso" 0 "$([ -f "$T/notified" ] && echo 1 || echo 0)"
+check "autostart: Docker no arranca → código 1" 1 "$(autostart "$T/fakebin-down")"
+check "autostart: avisa en Windows con el arreglo manual" 1 "$(grep -c 'Abre Docker Desktop' "$T/notified" 2>/dev/null)"
+check "autostart: sin Docker no se ejecuta la app" 0 "$(grep -c ' app BUSYME' "$T/alog/$(log_name)")"
+check "autostart: la app falla → mismo código" 3 "$(autostart "$T/fakebin-ok" FAKE_APP_RC=3)"
+check "autostart: el fallo de la app se avisa y queda en el log" "1 1" "$(grep -c 'no pudo arrancar' "$T/notified" 2>/dev/null) $(grep -c 'no pudo arrancar (código 3)' "$T/alog/$(log_name)")"
 
 echo; echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

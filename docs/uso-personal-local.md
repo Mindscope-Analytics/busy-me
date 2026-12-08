@@ -32,7 +32,8 @@ interactivos y `pnpm` no estaría en el PATH), que hace, en orden:
 5. `supabase migration up`: aplica las migraciones nuevas **sin reset**.
 6. Exporta la web (`expo export -p web --clear`) a `dist-personal/` apuntando al API del stack
    personal; omite el export si el commit, el árbol de trabajo y la URL no cambiaron.
-7. Sirve `dist-personal/` en **http://localhost:8090** ligado **solo a 127.0.0.1** (SPA) y lo
+7. Mira quién ocupa el puerto 8090 (ver "Puerto 8090 ocupado" más abajo). Si no hay nadie,
+   sirve `dist-personal/` en **http://localhost:8090** ligado **solo a 127.0.0.1** (SPA) y lo
    verifica con `ss` antes de abrir el navegador: si el puerto apareciera en `0.0.0.0`/`*`, el
    script se detiene. La línea `Network: http://192.168.x.x:8090` que imprime `serve` es
    informativa (la calcula de las interfaces de la PC, no del bind): desde otra máquina de la
@@ -42,10 +43,71 @@ interactivos y `pnpm` no estaría en el PATH), que hace, en orden:
    que la sesión sea la misma en PC y celular; si Tailscale no responde, http://localhost:8090.
 
 La ventana negra es el servidor: ciérrala para parar la web; el stack sigue arriba hasta
-`pnpm personal:down` o hasta que Docker se detenga.
+`pnpm personal:down` o hasta que Docker se detenga. Si Busy Me ya estaba sirviendo (arranque
+automático u otra ventana), el doble clic no abre un segundo servidor: actualiza la build, abre el
+navegador y la ventana se cierra sola.
 
 Otros comandos: `pnpm personal:status`, `pnpm personal:backup`, `pnpm personal:down`,
+`bash scripts/personal.sh stop-web` (para solo la web),
 `bash scripts/personal.sh restore <archivo.sql> [--apply]`.
+
+### Puerto 8090 ocupado
+
+Busy Me **nunca se sirve en otro puerto** (Tailscale publica el 8090). Antes de arrancar el
+servidor, `personal.sh app` identifica quién lo ocupa:
+
+| Quién ocupa 8090 | Qué hace |
+|---|---|
+| Nadie | Arranca el servidor y comprueba que su proceso es quien escucha en 8090. |
+| Busy Me de este repo, y responde | Lo **reutiliza**: `serve` lee `dist-personal/` del disco, así que ya entrega la build recién exportada. No se corta la sesión del celular. |
+| Busy Me de este repo, pero no responde | Lo detiene y arranca uno nuevo. |
+| Otro programa | Aborta con el PID y el comando; no lo toca. Ciérralo y vuelve a intentar. |
+
+Si lo ocupa un programa de Windows (WSL no lo ve), el script también aborta: búscalo en
+PowerShell con `netstat -ano | findstr :8090`. `pnpm personal:status` muestra en `Web local:`
+si la web está detenida, sirviendo (con su PID) o si el puerto es de otro programa.
+
+## Arranque automático al iniciar sesión en Windows
+
+Deja Busy Me arriba sin tocar nada tras reiniciar la PC. No requiere administrador: es un acceso
+directo en la carpeta Inicio de tu usuario (ADR-0013).
+
+**Instalar (una vez, PowerShell normal):**
+
+```powershell
+cd \\wsl.localhost\Ubuntu-24.04\home\<tu-usuario>\Claude\projects\busy-me\scripts\windows
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install-autostart.ps1
+```
+
+Copia los lanzadores manuales a `C:\Claude\BusyMe\`, el lanzador automático a
+`%LOCALAPPDATA%\BusyMe\` y crea `Busy Me (inicio automatico).lnk` en `shell:startup`. El lanzador
+automático no va en `C:\Claude\BusyMe\` porque esa carpeta hereda permiso de escritura para
+cualquier cuenta local de la PC, y ese archivo se ejecuta solo en cada inicio de sesión. Se puede
+repetir para actualizar. **Quitar:** `uninstall-autostart.ps1` (misma
+forma); el doble clic manual sigue funcionando.
+
+**Qué hace al iniciar sesión** (oculto, sin ventana y **sin abrir el navegador**):
+
+1. `%LOCALAPPDATA%\BusyMe\Busy Me - inicio automatico.cmd` espera a que WSL responda (hasta ~4 min).
+2. `scripts/autostart.sh` espera a Docker dentro de WSL con pausas crecientes (límite 5 min). Si
+   Docker Desktop no está abierto, lo abre; no hace falta marcar "Start Docker Desktop when you
+   sign in to your computer" (Settings → General), aunque con esa opción arranca antes.
+3. Ejecuta `personal.sh app` (respaldo, migraciones, export si hubo cambios, servidor en 8090).
+
+| Archivo en `C:\Claude\BusyMe\` | Para qué |
+|---|---|
+| `Busy Me.cmd` | Arranque manual; si ya está arriba solo abre el navegador. |
+| `Busy Me - detener.cmd` | Detiene el servidor web (el stack de datos sigue arriba). |
+| `Busy Me - ver log.cmd` | Muestra y sigue el log más reciente. |
+| `logs\busyme-AAAAMMDD.log` | Log del arranque y del servidor (se conservan 14). |
+| `logs\autostart-windows.log` | Una línea por arranque del lanzador de Windows. |
+
+**Si algo falla** aparece una ventana de aviso con el motivo y el log. El caso conocido es la
+integración WSL de Docker caída tras reiniciar ("WSL integration with distro … unexpectedly
+stopped"): el script reinicia Docker Desktop una vez (solo si no hay contenedores corriendo) y, si
+sigue igual, pide el arreglo manual: salir de Docker Desktop, `wsl --shutdown` en PowerShell,
+abrir Docker Desktop y dar doble clic en `Busy Me.cmd`. El script **no** ejecuta `wsl --shutdown`
+por su cuenta porque cierra todo lo que tengas abierto en WSL.
 
 ## Entrar (OTP) y sesión
 
