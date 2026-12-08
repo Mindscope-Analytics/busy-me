@@ -235,8 +235,10 @@ do_app() {
   log "Verificado con ss: $WEB_PORT escucha solo en 127.0.0.1. La línea 'Network: http://<ip>:$WEB_PORT' de serve es informativa, no un bind."
   app_unlock
   [ "${BUSYME_OPEN_BROWSER:-0}" = 1 ] && open_url_windows "$open_url"
-  # Un cierre pedido (stop-web, Ctrl+C) no es un fallo del arranque.
-  wait "$pid" || true
+  # Un cierre pedido (stop-web o Ctrl+C: 0, 130 o 143) no es un fallo; cualquier otro código es una
+  # caída del servidor y debe notarse (el arranque automático avisa en Windows).
+  local rc=0; wait "$pid" || rc=$?
+  web_exit_is_stop "$rc" || die "El servidor web se cayó (código $rc). Vuelve a abrir Busy Me.cmd; si se repite, revisa el log."
   log "Servidor web detenido. El stack sigue arriba (bash scripts/personal.sh down para pararlo)."
 }
 

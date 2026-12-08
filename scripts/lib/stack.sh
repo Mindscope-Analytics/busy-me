@@ -258,6 +258,9 @@ stop_busyme_web() {
     *) return 2 ;;
   esac
 }
+# web_exit_is_stop <código de salida de serve> → 0 si fue un cierre pedido: salida limpia (0),
+# Ctrl+C (130 = SIGINT) o stop-web (143 = SIGTERM). Cualquier otro código es una caída.
+web_exit_is_stop() { case "$1" in 0|130|143) return 0 ;; *) return 1 ;; esac; }
 # wait_http <url> [intentos] → 0 cuando la URL responde (0.5 s entre intentos).
 wait_http() {
   local url="$1" tries="${2:-40}" i
