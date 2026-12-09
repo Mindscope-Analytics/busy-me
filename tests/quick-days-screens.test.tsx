@@ -44,6 +44,9 @@ function setDuration(testID: string, hour: number, minute: number) {
 }
 const clock = (iso: string) => `${toBusinessDate(new Date(iso))} ${formatBusinessTime(new Date(iso))}`;
 
+// Recorridos largos (dos hojas, varios selectores): en el runner de CI superan los 5 s por defecto.
+jest.setTimeout(30_000);
+
 describe('"Agregar días"', () => {
   beforeEach(() => {
     mock.rpcCalls.length = 0;
