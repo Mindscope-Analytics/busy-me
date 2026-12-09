@@ -12,6 +12,7 @@ import { PendingList, PendingTable } from '@/components/now/PendingList';
 import { Banner, Button, Card, Empty, SectionHeader } from '@/components/ui';
 import { useBoard } from '@/hooks/useBoard';
 import { useNowBoard, type NowBoard } from '@/hooks/useNowBoard';
+import { commercialClient } from '@/lib/clients';
 import * as q from '@/lib/queries';
 import { formatBusinessDayLabel, formatHm } from '@/lib/time';
 import type { BoardTask } from '@/lib/types';
@@ -37,6 +38,10 @@ function useLookups(board: NowBoard) {
     requesterOf: (t: BoardTask) => (t.requester_id ? board.byId.requester.get(t.requester_id) : undefined),
     // El tipo de trabajo solo aplica a las áreas con desglose por tipo (P-016).
     workTypeOf: (t: BoardTask) => (t.work_type_id && areaOf(t)?.track_by_type ? board.byId.workType.get(t.work_type_id) : undefined),
+    // El cliente solo aplica a las áreas con campos comerciales (P-019).
+    clientOf: (t: BoardTask) => commercialClient(t, areaOf(t), board.byId.client),
+    /** Escritorio: la columna "Cliente" existe si alguna área usa campos comerciales. */
+    withClient: board.catalogs.areas.some((a) => a.uses_commercial_fields),
     /** Escritorio: la columna "Tipo" existe si alguna área desglosa por tipo. */
     withType: board.catalogs.areas.some((a) => a.track_by_type),
   };
@@ -61,7 +66,7 @@ function Notices({ board }: { board: NowBoard }) {
 
 function NowMobile({ board }: { board: NowBoard }) {
   const { now, groups, activeTotal, todayTotal, catalogs, areaFilter, setAreaFilter, loading } = board;
-  const { areaOf, requesterOf, workTypeOf } = useLookups(board);
+  const { areaOf, requesterOf, workTypeOf, clientOf } = useLookups(board);
   const [showBacklog, setShowBacklog] = useState(false);
   const [first, ...rest] = groups.active;
 
@@ -93,9 +98,9 @@ function NowMobile({ board }: { board: NowBoard }) {
             </View>
           ) : (
             <>
-              <ActiveCard task={first} now={now} area={areaOf(first)} requester={requesterOf(first)} workType={workTypeOf(first)} variant="hero" onPause={() => void board.pause(first)} onComplete={() => void board.complete(first)} onOpen={() => board.open(first)} staleHours={board.staleHoursOf(first)} onFixTimer={() => board.fixTimer(first)} />
+              <ActiveCard task={first} now={now} area={areaOf(first)} requester={requesterOf(first)} workType={workTypeOf(first)} client={clientOf(first)} variant="hero" onPause={() => void board.pause(first)} onComplete={() => void board.complete(first)} onOpen={() => board.open(first)} staleHours={board.staleHoursOf(first)} onFixTimer={() => board.fixTimer(first)} />
               {rest.map((t) => (
-                <ActiveCard key={t.id} task={t} now={now} area={areaOf(t)} requester={requesterOf(t)} workType={workTypeOf(t)} variant="compact" onPause={() => void board.pause(t)} onComplete={() => void board.complete(t)} onOpen={() => board.open(t)} staleHours={board.staleHoursOf(t)} onFixTimer={() => board.fixTimer(t)} />
+                <ActiveCard key={t.id} task={t} now={now} area={areaOf(t)} requester={requesterOf(t)} workType={workTypeOf(t)} client={clientOf(t)} variant="compact" onPause={() => void board.pause(t)} onComplete={() => void board.complete(t)} onOpen={() => board.open(t)} staleHours={board.staleHoursOf(t)} onFixTimer={() => board.fixTimer(t)} />
               ))}
             </>
           )}
@@ -105,7 +110,7 @@ function NowMobile({ board }: { board: NowBoard }) {
       <View style={styles.section}>
         <SectionHeader title="Pendientes" count={groups.pending.length} />
         <View testID="section-pending">
-          <PendingList tasks={groups.pending} now={now} areaOf={areaOf} requesterOf={requesterOf} workTypeOf={workTypeOf} onActivate={(t) => void board.activate(t)} onOpen={board.open} />
+          <PendingList tasks={groups.pending} now={now} areaOf={areaOf} requesterOf={requesterOf} workTypeOf={workTypeOf} clientOf={clientOf} onActivate={(t) => void board.activate(t)} onOpen={board.open} />
         </View>
       </View>
 
@@ -119,7 +124,7 @@ function NowMobile({ board }: { board: NowBoard }) {
 
 function NowDesktop({ board }: { board: NowBoard }) {
   const { now, groups, todayTotal, todayByArea, loading } = board;
-  const { areaOf, requesterOf, workTypeOf, withType } = useLookups(board);
+  const { areaOf, requesterOf, workTypeOf, clientOf, withType, withClient } = useLookups(board);
 
   return (
     <ScreenShell testID="home">
@@ -154,17 +159,17 @@ function NowDesktop({ board }: { board: NowBoard }) {
             </View>
           ) : (
             groups.active.map((t, i) => (
-              <ActiveCard key={t.id} task={t} now={now} area={areaOf(t)} requester={requesterOf(t)} workType={workTypeOf(t)} variant="grid" dark={i === 0} onPause={() => void board.pause(t)} onComplete={() => void board.complete(t)} onOpen={() => board.open(t)} staleHours={board.staleHoursOf(t)} onFixTimer={() => board.fixTimer(t)} />
+              <ActiveCard key={t.id} task={t} now={now} area={areaOf(t)} requester={requesterOf(t)} workType={workTypeOf(t)} client={clientOf(t)} variant="grid" dark={i === 0} onPause={() => void board.pause(t)} onComplete={() => void board.complete(t)} onOpen={() => board.open(t)} staleHours={board.staleHoursOf(t)} onFixTimer={() => board.fixTimer(t)} />
             ))
           )}
         </View>
       </View>
 
       <View style={styles.columns}>
-        <View style={[styles.sectionDesktop, styles.colPending]}>
+        <View style={[styles.sectionDesktop, styles.colPending, withClient && styles.colPendingWide]}>
           <SectionHeader title="Pendientes" count={groups.pending.length} />
           <View testID="section-pending">
-            <PendingTable tasks={groups.pending} now={now} areaOf={areaOf} requesterOf={requesterOf} workTypeOf={workTypeOf} withType={withType} onActivate={(t) => void board.activate(t)} onOpen={board.open} />
+            <PendingTable tasks={groups.pending} now={now} areaOf={areaOf} requesterOf={requesterOf} workTypeOf={workTypeOf} clientOf={clientOf} withType={withType} withClient={withClient} onActivate={(t) => void board.activate(t)} onOpen={board.open} />
           </View>
         </View>
         <View style={[styles.sectionDesktop, styles.colBacklog]}>
@@ -216,6 +221,8 @@ const styles = StyleSheet.create({
   // Base de 700: por debajo de ~1400 px de ventana "Por iniciar" baja y la tabla ocupa todo el
   // ancho; a 1440 y 1920 van lado a lado 3:1 (P-016 añadió Tipo; P-017 ajustó los anchos).
   colPending: { flexGrow: 3, flexBasis: 700, minWidth: 0 },
+  // Con la columna Cliente (P-019) la tabla necesita ~900 px: "Por iniciar" baja hasta ~1700 px de ventana.
+  colPendingWide: { flexBasis: 900 },
   colBacklog: { flexGrow: 1, flexBasis: 260, minWidth: 0 },
   firstUse: { gap: 10 },
   firstUseButton: { alignSelf: 'flex-start' },

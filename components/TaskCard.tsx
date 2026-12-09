@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Dot, DueBadge, IconButton } from '@/components/ui';
 import { displayedClockSeconds } from '@/lib/board';
 import { daysToDue, formatHm, formatHms, formatShortDate, toBusinessDate } from '@/lib/time';
-import type { Area, BoardTask, Requester, WorkType } from '@/lib/types';
+import { clientLabel } from '@/lib/clients';
+import type { Area, Client, BoardTask, Requester, WorkType } from '@/lib/types';
 import { colors, fonts, type } from '@/theme/tokens';
 
 export interface TaskCardProps {
@@ -13,6 +14,8 @@ export interface TaskCardProps {
   area?: Area;
   requester?: Requester;
   workType?: WorkType;
+  /** Cliente, ya filtrado por la pantalla: solo si el área usa campos comerciales (P-019). */
+  client?: Client;
   /** Botones de acción, ya decididos por la pantalla. */
   actions: { label: string; onPress: () => void; variant?: 'primary' | 'secondary' | 'tint' | 'success' | 'danger'; testID?: string }[];
   onOpen?: () => void;
@@ -29,10 +32,10 @@ export function taskStateLabel(task: BoardTask): string {
 }
 
 /** Tarjeta genérica de tarea (Completadas y búsqueda): título, punto de área, meta, estado y tiempo. */
-export const TaskCard = memo(function TaskCard({ task, now, area, requester, workType, actions, onOpen, onDelete }: TaskCardProps) {
+export const TaskCard = memo(function TaskCard({ task, now, area, requester, workType, client, actions, onOpen, onDelete }: TaskCardProps) {
   const days = daysToDue(task.due_date, now);
   const clock = displayedClockSeconds(task, now);
-  const meta = [area?.name, requester?.name, area?.track_by_type ? workType?.name : undefined, taskStateLabel(task)].filter(Boolean).join(' · ');
+  const meta = [area?.name, clientLabel(client), requester?.name, area?.track_by_type ? workType?.name : undefined, taskStateLabel(task)].filter(Boolean).join(' · ');
 
   return (
     <Card padding={0} style={styles.card} testID={`task-${task.id}`} accessibilityLabel={task.title}>

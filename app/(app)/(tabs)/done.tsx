@@ -9,6 +9,7 @@ import { Button, Card, DatePicker, Empty, Input, SegmentedControl } from '@/comp
 import { useBoard } from '@/hooks/useBoard';
 import { useNow } from '@/hooks/useNow';
 import { confirmAsync } from '@/lib/confirm';
+import { CLIENT_TYPE_LABELS, commercialClient, commercialOpportunity } from '@/lib/clients';
 import { saveTextFile } from '@/lib/export';
 import { customPeriod, monthPeriod, periodHeading, quarterPeriod, type Period, type PeriodKind } from '@/lib/fiscal';
 import * as q from '@/lib/queries';
@@ -30,8 +31,9 @@ const KINDS: { value: PeriodKind; label: string }[] = [
  * Completadas como vista de reporte (P-017): el periodo (Mes actual · Q actual fiscal · Fechas)
  * filtra por el TIEMPO TRABAJADO en el rango (reparto por día de v_time_allocated), no por
  * completed_at, así que incluye tareas abiertas con tramos en el rango (marcadas "abierta").
- * Encabezado siempre visible, totales por área y tipo, lista por tarea y CSV. La búsqueda
- * ignora periodo y estado y lo dice en pantalla.
+ * Encabezado siempre visible, totales por área y tipo (y por tipo de cliente y cliente en las
+ * áreas con campos comerciales, P-019), lista por tarea y CSV. La búsqueda (título, solicitante,
+ * cliente u oportunidad) ignora periodo y estado y lo dice en pantalla.
  */
 export default function DoneScreen() {
   const now = useNow(60_000);
@@ -68,10 +70,15 @@ export default function DoneScreen() {
   }, [period.from, period.to, tasks]);
 
   const lookups = useMemo(() => lookupsOf(catalogs), [catalogs]);
-  const requesterName = useCallback((t: BoardTask) => (t.requester_id ? lookups.requesters.get(t.requester_id)?.name : undefined), [lookups]);
+  const clientOf = useCallback((t: BoardTask) => commercialClient(t, lookups.areas.get(t.area_id), lookups.clients), [lookups]);
+  // Texto buscable además del título: solicitante, cliente y oportunidad.
+  const searchText = useCallback(
+    (t: BoardTask) => [t.requester_id ? lookups.requesters.get(t.requester_id)?.name : undefined, clientOf(t)?.name, commercialOpportunity(t, lookups.areas.get(t.area_id))].filter(Boolean).join(' '),
+    [lookups, clientOf]
+  );
   const report = useMemo(() => reportByTask(rows, tasks, period, areaFilter), [rows, tasks, period, areaFilter]);
   const totals = useMemo(() => reportTotals(report, lookups, catalogs.areas), [report, lookups, catalogs.areas]);
-  const found = useMemo(() => (searching ? searchTasks(areaFilter ? tasks.filter((t) => t.area_id === areaFilter) : tasks, query, requesterName) : []), [searching, tasks, areaFilter, query, requesterName]);
+  const found = useMemo(() => (searching ? searchTasks(areaFilter ? tasks.filter((t) => t.area_id === areaFilter) : tasks, query, searchText) : []), [searching, tasks, areaFilter, query, searchText]);
   const heading = searching ? `Buscando en todas las fechas · ${found.length} ${found.length === 1 ? 'resultado' : 'resultados'}` : periodHeading(period);
 
   async function exportCsv() {
@@ -93,7 +100,7 @@ export default function DoneScreen() {
           Completadas
         </Text>
       </View>
-      <Input value={query} onChangeText={setQuery} placeholder="Buscar por título o solicitante (todas las fechas)" accessibilityLabel="Buscar tarea" autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" testID="search" />
+      <Input value={query} onChangeText={setQuery} placeholder="Buscar título, solicitante, cliente u oportunidad" accessibilityLabel="Buscar tarea" autoCapitalize="none" autoCorrect={false} clearButtonMode="while-editing" testID="search" />
       {!searching ? (
         <>
           <SegmentedControl options={KINDS} value={kind} onChange={setKind} label="Periodo" testID="period" />
@@ -119,7 +126,7 @@ export default function DoneScreen() {
         <View style={styles.list}>
           {found.length === 0 ? <Empty text="Ninguna tarea coincide." /> : null}
           {found.map((t) => (
-            <TaskCard key={t.id} task={t} now={now} area={lookups.areas.get(t.area_id)} requester={t.requester_id ? lookups.requesters.get(t.requester_id) : undefined} workType={t.work_type_id ? lookups.workTypes.get(t.work_type_id) : undefined} actions={t.status === 'done' ? reopen(t) : []} onOpen={() => openTask(t)} onDelete={t.status === 'done' ? deleteTask(t) : undefined} />
+            <TaskCard key={t.id} task={t} now={now} area={lookups.areas.get(t.area_id)} requester={t.requester_id ? lookups.requesters.get(t.requester_id) : undefined} workType={t.work_type_id ? lookups.workTypes.get(t.work_type_id) : undefined} client={clientOf(t)} actions={t.status === 'done' ? reopen(t) : []} onOpen={() => openTask(t)} onDelete={t.status === 'done' ? deleteTask(t) : undefined} />
           ))}
         </View>
       ) : (
@@ -145,6 +152,30 @@ export default function DoneScreen() {
                       <Text style={[type.monoSm, styles.typeValue]}>{formatHm(x.seconds)}</Text>
                     </View>
                   ))}
+                {totals.byClientType.some((x) => x.area.id === area.id) ? (
+                  <View style={styles.breakdown} testID={`report-client-types-${area.id}`}>
+                    <Text style={styles.breakdownTitle}>Por tipo de cliente</Text>
+                    {totals.byClientType
+                      .filter((x) => x.area.id === area.id)
+                      .map((x) => (
+                        <View key={x.clientType ?? 'none'} style={[styles.totalRow, styles.typeRow]} testID={`report-client-type-${x.clientType ?? 'none'}`}>
+                          <Text style={type.caption}>{x.clientType ? CLIENT_TYPE_LABELS[x.clientType] : 'Sin tipo de cliente'}</Text>
+                          <Text style={[type.monoSm, styles.typeValue]}>{formatHm(x.seconds)}</Text>
+                        </View>
+                      ))}
+                    <Text style={styles.breakdownTitle}>Por cliente</Text>
+                    {totals.byClient
+                      .filter((x) => x.area.id === area.id)
+                      .map((x) => (
+                        <View key={x.client?.id ?? 'none'} style={[styles.totalRow, styles.typeRow]} testID={`report-client-${x.client?.id ?? 'none'}`}>
+                          <Text style={[type.caption, styles.clientName]} numberOfLines={1}>
+                            {x.client?.name ?? 'Sin cliente'}
+                          </Text>
+                          <Text style={[type.monoSm, styles.typeValue]}>{formatHm(x.seconds)}</Text>
+                        </View>
+                      ))}
+                  </View>
+                ) : null}
               </View>
             ))}
             <Button label="Exportar CSV" variant="tint" size="sm" style={styles.selfStart} disabled={report.length === 0} onPress={() => void exportCsv()} testID="export-csv" />
@@ -152,7 +183,7 @@ export default function DoneScreen() {
           <View style={styles.list}>
             {report.length === 0 ? <Empty text="Sin tiempo registrado en este periodo." /> : null}
             {report.map((r) => (
-              <ReportCard key={r.task.id} row={r} area={lookups.areas.get(r.task.area_id)} requester={r.task.requester_id ? lookups.requesters.get(r.task.requester_id) : undefined} workType={r.task.work_type_id ? lookups.workTypes.get(r.task.work_type_id) : undefined} actions={r.task.status === 'done' ? reopen(r.task) : []} onOpen={() => openTask(r.task)} onDelete={r.task.status === 'done' ? deleteTask(r.task) : undefined} />
+              <ReportCard key={r.task.id} row={r} area={lookups.areas.get(r.task.area_id)} requester={r.task.requester_id ? lookups.requesters.get(r.task.requester_id) : undefined} workType={r.task.work_type_id ? lookups.workTypes.get(r.task.work_type_id) : undefined} client={clientOf(r.task)} actions={r.task.status === 'done' ? reopen(r.task) : []} onOpen={() => openTask(r.task)} onDelete={r.task.status === 'done' ? deleteTask(r.task) : undefined} />
             ))}
           </View>
         </>
@@ -172,6 +203,9 @@ const styles = StyleSheet.create({
   areaValue: { color: colors.text },
   typeRow: { paddingLeft: 14 },
   typeValue: { color: colors.textSecondary },
+  breakdown: { gap: 4, marginTop: 4 },
+  breakdownTitle: { fontFamily: fonts.textSemiBold, fontSize: 11, lineHeight: 14, letterSpacing: 0.5, textTransform: 'uppercase', color: colors.textSecondary, paddingLeft: 14, marginTop: 4 },
+  clientName: { flexShrink: 1 },
   selfStart: { alignSelf: 'flex-start', marginTop: 4 },
   error: { fontFamily: fonts.text, fontSize: 13, color: colors.overdue },
 });

@@ -29,7 +29,7 @@ interface BoardContextValue {
   act: (fn: () => Promise<unknown>) => Promise<boolean>;
 }
 
-const empty: q.Catalogs = { areas: [], requesters: [], workTypes: [], projects: [] };
+const empty: q.Catalogs = { areas: [], requesters: [], workTypes: [], projects: [], clients: [] };
 const emptyToday = { rows: [] as TodayRow[], fetchedAt: new Date(0) };
 const BoardContext = createContext<BoardContextValue | undefined>(undefined);
 

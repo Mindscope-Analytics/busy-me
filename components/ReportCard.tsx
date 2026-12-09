@@ -5,7 +5,8 @@ import { taskStateLabel } from '@/components/TaskCard';
 import { Button, Card, Dot, IconButton } from '@/components/ui';
 import type { TaskReportRow } from '@/lib/report';
 import { formatDateRange, formatHm } from '@/lib/time';
-import type { Area, Requester, WorkType } from '@/lib/types';
+import { clientLabel } from '@/lib/clients';
+import type { Area, Client, Requester, WorkType } from '@/lib/types';
 import { colors, fonts, type } from '@/theme/tokens';
 
 export interface ReportCardProps {
@@ -13,6 +14,8 @@ export interface ReportCardProps {
   area?: Area;
   requester?: Requester;
   workType?: WorkType;
+  /** Cliente, ya filtrado por la pantalla: solo si el área usa campos comerciales (P-019). */
+  client?: Client;
   actions: { label: string; onPress: () => void; testID?: string }[];
   onOpen: () => void;
   onDelete?: () => void;
@@ -22,9 +25,9 @@ export interface ReportCardProps {
  * Fila del reporte de Completadas (P-017): una tarea con el tiempo repartido que recibió dentro
  * del periodo (no su reloj total) y los días en que lo recibió. Las abiertas se marcan "abierta".
  */
-export const ReportCard = memo(function ReportCard({ row, area, requester, workType, actions, onOpen, onDelete }: ReportCardProps) {
+export const ReportCard = memo(function ReportCard({ row, area, requester, workType, client, actions, onOpen, onDelete }: ReportCardProps) {
   const { task } = row;
-  const meta = [area?.name, requester?.name, area?.track_by_type ? (workType?.name ?? 'Sin tipo') : undefined, taskStateLabel(task)].filter(Boolean).join(' · ');
+  const meta = [area?.name, clientLabel(client), requester?.name, area?.track_by_type ? (workType?.name ?? 'Sin tipo') : undefined, taskStateLabel(task)].filter(Boolean).join(' · ');
   return (
     <Card padding={0} style={styles.card} testID={`task-${task.id}`} accessibilityLabel={task.title}>
       <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={task.title} style={styles.body} testID="open-task">

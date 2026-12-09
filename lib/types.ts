@@ -7,6 +7,8 @@ export interface Area {
   name: string;
   color: string;
   track_by_type: boolean;
+  /** El área pide Cliente, tipo de cliente y oportunidad (P-019). Ausente = false. */
+  uses_commercial_fields?: boolean;
   sort_order: number;
 }
 export interface Requester {
@@ -18,6 +20,14 @@ export interface WorkType {
   id: string;
   area_id: string;
   name: string;
+}
+/** EU usuario final · SI integrador · OEM. */
+export type ClientType = 'EU' | 'SI' | 'OEM';
+/** Fila de public.clients: catálogo por usuario (no por área). */
+export interface Client {
+  id: string;
+  name: string;
+  client_type: ClientType | null;
 }
 export interface Project {
   id: string;
@@ -49,6 +59,9 @@ export interface BoardTask {
   total_clock_seconds: number;
   total_allocated_seconds: number;
   days_to_due: number | null;
+  /** Campos comerciales (P-019); null en tareas sin ellos. */
+  client_id?: string | null;
+  opportunity?: string | null;
 }
 
 /** Fila de public.time_entries. */

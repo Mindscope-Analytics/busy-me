@@ -109,6 +109,8 @@ describe('createStartedTask ("Empezó antes", P-019)', () => {
       p_priority: 1,
       p_notes: null,
       p_due_date: null,
+      p_client_id: null,
+      p_opportunity: null,
     });
   });
   it('rechaza un inicio que no es ISO o un título vacío sin llamar a la base', async () => {
@@ -245,3 +247,49 @@ describe('fetchAllocatedRange (reporte, P-017)', () => {
   });
 });
 
+
+describe('campos comerciales (P-019)', () => {
+  const CLIENT = '55555555-5555-4555-8555-555555555555';
+  it('newTaskSchema: cliente y oportunidad opcionales; la oportunidad queda en una línea, recortada, y vacía = null', () => {
+    expect(q.newTaskSchema.parse(baseTask)).not.toHaveProperty('client_id');
+    expect(q.newTaskSchema.parse({ ...baseTask, client_id: CLIENT, opportunity: '  Oportunidad\nde ejemplo ' })).toMatchObject({ client_id: CLIENT, opportunity: 'Oportunidad de ejemplo' });
+    expect(q.newTaskSchema.parse({ ...baseTask, opportunity: '   ' }).opportunity).toBeNull();
+    expect(q.newTaskSchema.safeParse({ ...baseTask, opportunity: 'x'.repeat(201) }).success).toBe(false);
+    expect(q.newTaskSchema.safeParse({ ...baseTask, client_id: 'no-es-uuid' }).success).toBe(false);
+  });
+  it('createClient inserta nombre recortado y tipo; rechaza tipos fuera de EU/SI/OEM y nombres vacíos sin tocar la base', async () => {
+    mock.push({ data: { id: CLIENT, name: 'Cliente 1', client_type: 'SI' } });
+    await q.createClient('  Cliente 1 ', 'SI');
+    expect(mock.calls[0].table).toBe('clients');
+    expect(mock.calls[0].chain[0]).toEqual({ method: 'insert', args: [{ name: 'Cliente 1', client_type: 'SI' }] });
+    mock.calls.length = 0;
+    await expect(q.createClient('Cliente 2', 'XX' as never)).rejects.toThrow();
+    await expect(q.createClient('   ')).rejects.toThrow();
+    expect(mock.calls).toHaveLength(0);
+  });
+  it('updateClient envía solo el patch validado y filtra por id; deleteClient rechaza ids inválidos', async () => {
+    mock.push({ data: null });
+    await q.updateClient(CLIENT, { client_type: null });
+    expect(mock.calls[0].chain).toEqual([
+      { method: 'update', args: [{ client_type: null }] },
+      { method: 'eq', args: ['id', CLIENT] },
+    ]);
+    mock.calls.length = 0;
+    await expect(q.updateClient(CLIENT, { client_type: 'XX' as never })).rejects.toThrow();
+    await expect(q.deleteClient('x')).rejects.toThrow();
+    expect(mock.calls).toHaveLength(0);
+  });
+  it('las RPC de alta llevan cliente y oportunidad', async () => {
+    mock.push({ data: { id: TASK } });
+    await q.createStartedTask({ ...baseTask, client_id: CLIENT, opportunity: ' Oportunidad ' }, '2026-01-20T16:00:00.000Z');
+    expect(mock.calls[0].args).toMatchObject({ p_client_id: CLIENT, p_opportunity: 'Oportunidad' });
+    mock.calls.length = 0;
+    mock.push({ data: { id: TASK } });
+    await q.registerPastTask({ ...baseTask, client_id: CLIENT, opportunity: '', entries: [{ started_at: '2026-01-20T15:00:00.000Z', ended_at: '2026-01-20T16:00:00.000Z', note: null }], completed_at: null });
+    expect(mock.calls[0].rpc).toBe('register_past_task');
+    expect(mock.calls[0].args).toMatchObject({ p_client_id: CLIENT, p_opportunity: null });
+  });
+  it('traduce el nombre de cliente repetido', () => {
+    expect(q.errorMessage(new Error('duplicate key value violates unique constraint "clients_user_name_key"'))).toBe('Ya existe un cliente con ese nombre.');
+  });
+});

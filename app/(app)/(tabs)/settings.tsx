@@ -2,21 +2,23 @@ import { Pencil, Trash2 } from 'lucide-react-native';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ScreenShell } from '@/components/ScreenShell';
-import { AreaChip, Button, Card, Empty, FieldLabel, IconButton, Input, SectionHeader, Select, SettingRow, Switch } from '@/components/ui';
+import { AreaChip, Button, Card, Empty, FieldLabel, IconButton, Input, SectionHeader, SegmentedControl, Select, SettingRow, Switch } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { useBoard } from '@/hooks/useBoard';
 import { STALE_TIMER_HOUR_OPTIONS } from '@/lib/board';
+import { CLIENT_TYPE_LABELS, CLIENT_TYPES } from '@/lib/clients';
 import { confirmAsync } from '@/lib/confirm';
 import { MONTHS_ES } from '@/lib/calendar';
 import * as q from '@/lib/queries';
-import type { Area } from '@/lib/types';
+import type { Area, Client, ClientType } from '@/lib/types';
 import { useIsDesktop } from '@/theme/responsive';
 import { AREA_PALETTE, colors, fonts, type } from '@/theme/tokens';
 
 const MONTH_OPTIONS = MONTHS_ES.map((name, i) => ({ id: String(i + 1), name }));
 const staleOption = (h: number) => ({ id: String(h), name: `${h} horas` });
+const CLIENT_TYPE_OPTIONS = CLIENT_TYPES.map((t) => ({ value: t as ClientType | '', label: CLIENT_TYPE_LABELS[t] }));
 
-/** Ajustes: CRUD de áreas (nombre, color, track_by_type), solicitantes y tipos por área; mes de inicio del año fiscal (P-017); umbral del aviso de cronómetro olvidado (P-018). */
+/** Ajustes: CRUD de áreas (nombre, color, track_by_type, campos comerciales), solicitantes y tipos por área; catálogo de clientes con su tipo (P-019); mes de inicio del año fiscal (P-017); umbral del aviso de cronómetro olvidado (P-018). */
 export default function SettingsScreen() {
   const desktop = useIsDesktop();
   const { user, signOut } = useAuth();
@@ -62,6 +64,16 @@ export default function SettingsScreen() {
         </View>
         {area ? <AreaEditor key={area.id} area={area} /> : null}
       </View>
+
+      {catalogs.areas.some((a) => a.uses_commercial_fields) ? (
+        <View style={styles.section} testID="clients-section">
+          <SectionHeader title="Clientes" count={catalogs.clients.length} />
+          <Card padding={14} style={styles.editor}>
+            <Text style={type.caption}>Catálogo de las áreas con campos comerciales. El tipo se guarda en el cliente y vale para todas sus tareas: EU (usuario final), SI (integrador) u OEM.</Text>
+            <ClientList clients={catalogs.clients} />
+          </Card>
+        </View>
+      ) : null}
 
       <View style={styles.section}>
         <SectionHeader title="Reporte" />
@@ -126,6 +138,8 @@ function AreaEditor({ area }: { area: Area }) {
       </View>
       <SettingRow title="Clasificar tareas por tipo de trabajo" description="Pide un tipo al crear tareas y muestra las horas del área en Ahora." control={<Switch value={area.track_by_type} onValueChange={(v) => void act(() => q.updateArea(area.id, { track_by_type: v }))} label="Clasificar tareas por tipo de trabajo" testID="track-by-type" />} />
 
+      <SettingRow title="Esta área usa campos comerciales" description="Pide Cliente, tipo de cliente (EU · SI · OEM) y oportunidad en sus tareas, y los desglosa en el reporte." control={<Switch value={!!area.uses_commercial_fields} onValueChange={(v) => void act(() => q.updateArea(area.id, { uses_commercial_fields: v }))} label="Esta área usa campos comerciales" testID="uses-commercial" />} />
+
       <CatalogList title="Solicitantes" items={requesters} onAdd={(n) => act(() => q.createRequester(area.id, n))} onRename={(id, n) => act(() => q.renameRequester(id, n))} onDelete={(id) => act(() => q.deleteRequester(id))} testID="requesters" />
       {area.track_by_type ? (
         <CatalogList title="Tipos de trabajo" items={workTypes} onAdd={(n) => act(() => q.createWorkType(area.id, n))} onRename={(id, n) => act(() => q.renameWorkType(id, n))} onDelete={(id) => act(() => q.deleteWorkType(id))} testID="work-types" />
@@ -133,6 +147,56 @@ function AreaEditor({ area }: { area: Area }) {
 
       <Button label="Borrar área" variant="danger" size="sm" onPress={() => void remove()} style={styles.selfStart} testID="delete-area" />
     </Card>
+  );
+}
+
+/** Catálogo de clientes: alta, renombrar, borrar y tipo con la etiqueta completa. */
+function ClientList({ clients }: { clients: Client[] }) {
+  const { act } = useBoard();
+  const [draft, setDraft] = useState('');
+  const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+  async function add() {
+    if (await act(() => q.createClient(draft))) setDraft('');
+  }
+  async function remove(c: Client) {
+    if (await confirmAsync('Borrar cliente', `Se borra "${c.name}" del catálogo. Sus tareas se conservan, sin cliente.`, 'Borrar')) await act(() => q.deleteClient(c.id));
+  }
+  return (
+    <View style={styles.field} testID="clients">
+      {clients.length === 0 ? <Empty text="Ninguno todavía." /> : null}
+      {clients.map((c) => (
+        <View key={c.id} style={styles.clientBlock} testID={`client-row-${c.id}`}>
+          <View style={styles.itemRow}>
+            {editing?.id === c.id ? (
+              <>
+                <Input style={styles.grow} value={editing.name} onChangeText={(v) => setEditing({ id: c.id, name: v })} maxLength={120} autoFocus accessibilityLabel={`Nuevo nombre de ${c.name}`} />
+                <Button
+                  label="Guardar"
+                  variant="primary"
+                  onPress={async () => {
+                    if (await act(() => q.updateClient(c.id, { name: editing.name }))) setEditing(null);
+                  }}
+                />
+                <Button label="Cancelar" variant="ghost" onPress={() => setEditing(null)} />
+              </>
+            ) : (
+              <>
+                <Text style={[type.body, styles.grow]} numberOfLines={1}>
+                  {c.name}
+                </Text>
+                <IconButton icon={Pencil} label={`Renombrar ${c.name}`} variant="ghost" size={36} onPress={() => setEditing({ id: c.id, name: c.name })} />
+                <IconButton icon={Trash2} label={`Borrar ${c.name}`} variant="ghost" size={36} onPress={() => void remove(c)} />
+              </>
+            )}
+          </View>
+          <SegmentedControl options={CLIENT_TYPE_OPTIONS} value={c.client_type ?? ''} onChange={(t) => void act(() => q.updateClient(c.id, { client_type: t === '' || t === c.client_type ? null : t }))} label={`Tipo de ${c.name}`} testID={`client-type-${c.id}`} />
+        </View>
+      ))}
+      <View style={styles.row}>
+        <Input style={styles.grow} placeholder="Nuevo cliente" value={draft} onChangeText={setDraft} maxLength={120} onSubmitEditing={() => void add()} accessibilityLabel="Nuevo cliente" testID="new-client-name" />
+        <Button label="Añadir" size="lg" onPress={() => void add()} disabled={draft.trim() === ''} testID="add-client" />
+      </View>
+    </View>
   );
 }
 
@@ -200,6 +264,7 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingLeft: 12, borderRadius: 10, backgroundColor: colors.background },
   grow: { flex: 1 },
+  clientBlock: { gap: 6 },
   editor: { gap: 14 },
   swatch: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: 'transparent' },
   swatchSelected: { borderColor: colors.navy },

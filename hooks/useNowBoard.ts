@@ -5,7 +5,7 @@ import { useNow } from '@/hooks/useNow';
 import { groupTasks, needsParallelConfirm, staleTimerHours, todaySeconds } from '@/lib/board';
 import { confirmAsync } from '@/lib/confirm';
 import * as q from '@/lib/queries';
-import type { Area, BoardTask, Requester, WorkType } from '@/lib/types';
+import type { Area, BoardTask, Client, Requester, WorkType } from '@/lib/types';
 
 /**
  * Estado y acciones de la pantalla "Ahora", compartidos por el layout de celular y el de
@@ -23,6 +23,7 @@ export function useNowBoard() {
       area: new Map<string, Area>(catalogs.areas.map((a) => [a.id, a])),
       requester: new Map<string, Requester>(catalogs.requesters.map((r) => [r.id, r])),
       workType: new Map<string, WorkType>(catalogs.workTypes.map((w) => [w.id, w])),
+      client: new Map<string, Client>(catalogs.clients.map((c) => [c.id, c])),
     }),
     [catalogs]
   );

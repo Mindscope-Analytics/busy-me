@@ -10,13 +10,24 @@ import { AREA_PALETTE } from '@/theme/tokens';
 import { DEFAULT_STALE_TIMER_HOURS, normalizeStaleHours, type TodayRow } from '@/lib/board';
 import { DEFAULT_FISCAL_START_MONTH, normalizeStartMonth } from '@/lib/fiscal';
 import type { AllocRow } from '@/lib/report';
-import type { Area, BoardTask, Project, Requester, TimeAllocated, TimeEntry, WorkType } from '@/lib/types';
+import { CLIENT_TYPES } from '@/lib/clients';
+import type { Area, BoardTask, Client, Project, Requester, TimeAllocated, TimeEntry, WorkType } from '@/lib/types';
 
 const uuid = z.string().uuid();
 const name = z.string().trim().min(1, 'Escribe un nombre.').max(80, 'Máximo 80 caracteres.');
 export const colorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Color inválido.');
 export const ymdSchema = z.string().refine(isValidYmd, 'Fecha inválida (AAAA-MM-DD).');
 const isoDate = z.string().datetime({ offset: true });
+
+/** Oportunidad: una línea, recortada, ≤ 200; vacío = null (el check de la base exige lo mismo). */
+export const opportunitySchema = z
+  .string()
+  .transform((s) => s.replace(/[\r\n]+/g, ' ').trim())
+  .pipe(z.string().max(200, 'Máximo 200 caracteres.'))
+  .transform((s) => (s === '' ? null : s))
+  .nullable();
+const clientTypeSchema = z.enum(CLIENT_TYPES).nullable();
+const clientName = z.string().trim().min(1, 'Escribe un nombre.').max(120, 'Máximo 120 caracteres.');
 
 export const newTaskSchema = z.object({
   title: z.string().trim().min(1, 'Escribe un título.').max(200, 'Máximo 200 caracteres.'),
@@ -27,6 +38,9 @@ export const newTaskSchema = z.object({
   due_date: ymdSchema.nullable(),
   priority: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   notes: z.string().trim().max(2000).nullable(),
+  /** Campos comerciales (P-019): solo en áreas que los usan. */
+  client_id: uuid.nullable().optional(),
+  opportunity: opportunitySchema.optional(),
 });
 export type NewTask = z.infer<typeof newTaskSchema>;
 
@@ -34,6 +48,7 @@ export const newAreaSchema = z.object({
   name: name.pipe(z.string().max(60, 'Máximo 60 caracteres.')),
   color: colorSchema,
   track_by_type: z.boolean(),
+  uses_commercial_fields: z.boolean().optional(),
 });
 export type NewArea = z.infer<typeof newAreaSchema>;
 
@@ -47,6 +62,8 @@ export interface Catalogs {
   requesters: Requester[];
   workTypes: WorkType[];
   projects: Project[];
+  /** Catálogo de clientes del usuario (campos comerciales, P-019). */
+  clients: Client[];
 }
 
 export async function fetchBoard(): Promise<BoardTask[]> {
@@ -111,17 +128,19 @@ export async function updateFiscalStartMonth(month: number): Promise<void> {
 }
 
 export async function fetchCatalogs(): Promise<Catalogs> {
-  const [areas, requesters, workTypes, projects] = await Promise.all([
-    supabase.from('areas').select('id,name,color,track_by_type,sort_order').order('sort_order').order('name'),
+  const [areas, requesters, workTypes, projects, clients] = await Promise.all([
+    supabase.from('areas').select('id,name,color,track_by_type,uses_commercial_fields,sort_order').order('sort_order').order('name'),
     supabase.from('requesters').select('id,area_id,name').order('name'),
     supabase.from('work_types').select('id,area_id,name').order('name'),
     supabase.from('projects').select('id,area_id,name,archived').eq('archived', false).order('name'),
+    supabase.from('clients').select('id,name,client_type').order('name'),
   ]);
   return {
     areas: unwrap(areas),
     requesters: unwrap(requesters),
     workTypes: unwrap(workTypes),
     projects: unwrap(projects),
+    clients: unwrap(clients),
   };
 }
 
@@ -184,6 +203,8 @@ export async function createStartedTask(input: NewTask, startedAt: string): Prom
       p_priority: t.priority,
       p_notes: t.notes,
       p_due_date: t.due_date,
+      p_client_id: t.client_id ?? null,
+      p_opportunity: t.opportunity ?? null,
     })
   ) as { id: string };
   return { id: row.id };
@@ -191,7 +212,7 @@ export async function createStartedTask(input: NewTask, startedAt: string): Prom
 
 export async function createArea(input: NewArea): Promise<Area> {
   const row = newAreaSchema.parse(input);
-  return unwrap(await supabase.from('areas').insert(row).select('id,name,color,track_by_type,sort_order').single());
+  return unwrap(await supabase.from('areas').insert(row).select('id,name,color,track_by_type,uses_commercial_fields,sort_order').single());
 }
 
 export async function createRequester(areaId: string, requesterName: string): Promise<Requester> {
@@ -202,6 +223,24 @@ export async function createRequester(areaId: string, requesterName: string): Pr
 export async function createWorkType(areaId: string, typeName: string): Promise<WorkType> {
   const row = { area_id: uuid.parse(areaId), name: name.parse(typeName) };
   return unwrap(await supabase.from('work_types').insert(row).select('id,area_id,name').single());
+}
+
+/** Alta de cliente en el catálogo del usuario; el tipo (EU · SI · OEM) es opcional y se puede fijar después. */
+export async function createClient(clientNameInput: string, clientType: Client['client_type'] = null): Promise<Client> {
+  const row = { name: clientName.parse(clientNameInput), client_type: clientTypeSchema.parse(clientType) };
+  return unwrap(await supabase.from('clients').insert(row).select('id,name,client_type').single());
+}
+
+export const clientPatchSchema = z.object({ name: clientName, client_type: clientTypeSchema }).partial();
+/** Renombra el cliente o corrige su tipo: vale para todas sus tareas (el tipo vive en el cliente). */
+export async function updateClient(clientId: string, patch: z.input<typeof clientPatchSchema>): Promise<void> {
+  const row = clientPatchSchema.parse(patch);
+  unwrap(await supabase.from('clients').update(row).eq('id', uuid.parse(clientId)));
+}
+
+export async function deleteClient(clientId: string): Promise<void> {
+  const safeId = uuid.parse(clientId);
+  unwrap(await supabase.from('clients').delete().eq('id', safeId));
 }
 
 /** Primer uso: tres áreas genéricas editables. */
@@ -225,6 +264,7 @@ export function errorMessage(e: unknown): string {
     if (/network|fetch/i.test(e.message)) return 'Sin conexión. Inténtalo de nuevo.';
     if (/cannot be activated|cannot be started|cannot be reopened/.test(e.message)) return 'Esa tarea ya está cerrada.';
     if (/not found/.test(e.message)) return 'La tarea ya no existe.';
+    if (/clients_user_name_key/.test(e.message)) return 'Ya existe un cliente con ese nombre.';
     if (/tasks_area_id_fkey/.test(e.message)) return 'No se puede borrar el área: tiene tareas asociadas.';
     if (/ended_after_started|entries: end must be after start/.test(e.message)) return 'El fin debe ser posterior al inicio.';
     if (/entries: overlap/.test(e.message)) return 'Hay tramos que se traslapan.';
@@ -353,6 +393,8 @@ export async function registerPastTask(input: z.input<typeof pastTaskSchema>): P
       p_notes: t.notes,
       p_due_date: t.due_date,
       p_leave_open: t.leave_open,
+      p_client_id: t.client_id ?? null,
+      p_opportunity: t.opportunity ?? null,
     })
   ) as { id: string };
   return { id: row.id };
