@@ -187,6 +187,38 @@ export function validateTimerEnd(startIso: string, end: DraftMoment, now: Date):
   return null;
 }
 
+export const EARLIER_START_ERRORS = {
+  invalid: 'Revisa la fecha y la hora de inicio.',
+  future: 'El inicio no puede estar en el futuro.',
+} as const;
+
+/** "Empezó antes" (P-019): inicio propuesto = ahora, redondeado a 5 min hacia abajo. */
+export function defaultStartMoment(now: Date): DraftMoment {
+  const at = floorToStep(now);
+  return { date: toBusinessDate(at), time: formatBusinessTime(at) };
+}
+
+/** Valida el inicio de una tarea que ya empezó: fecha y hora válidas y no en el futuro (como create_started_task). */
+export function validateEarlierStart(start: DraftMoment, now: Date): string | null {
+  const s = momentToDate(start);
+  if (!s) return EARLIER_START_ERRORS.invalid;
+  if (s.getTime() > now.getTime()) return EARLIER_START_ERRORS.future;
+  return null;
+}
+
+/** Segundos transcurridos desde el inicio elegido; 0 si no es válido o está en el futuro. */
+export function earlierStartSeconds(start: DraftMoment, now: Date): number {
+  const s = momentToDate(start);
+  return s ? Math.max(0, Math.floor((now.getTime() - s.getTime()) / 1000)) : 0;
+}
+
+/** Confirmación si el inicio fue hace más de 12 h (misma guarda que los tramos largos); null si no. */
+export function longStartQuestion(start: DraftMoment, now: Date): string | null {
+  const seconds = earlierStartSeconds(start, now);
+  if (seconds <= LONG_ENTRY_SECONDS) return null;
+  return `El cronómetro arrancará con ${formatHm(seconds)}. ¿Es correcto?`;
+}
+
 /** Fin del último tramo (por orden de fin) como momento de negocio: valor por defecto del término. */
 export function lastEndMoment(entries: DraftEntry[]): DraftMoment | null {
   let best: { t: number; m: DraftMoment } | null = null;

@@ -16,6 +16,7 @@ const uuid = z.string().uuid();
 const name = z.string().trim().min(1, 'Escribe un nombre.').max(80, 'Máximo 80 caracteres.');
 export const colorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Color inválido.');
 export const ymdSchema = z.string().refine(isValidYmd, 'Fecha inválida (AAAA-MM-DD).');
+const isoDate = z.string().datetime({ offset: true });
 
 export const newTaskSchema = z.object({
   title: z.string().trim().min(1, 'Escribe un título.').max(200, 'Máximo 200 caracteres.'),
@@ -165,6 +166,29 @@ export async function createTask(input: NewTask, startNow: boolean): Promise<Cre
   }
 }
 
+/**
+ * "Empezó antes" (P-019): crea la tarea ya Activa con el cronómetro abierto desde `startedAt`
+ * (ISO, pasado). Una sola RPC atómica: el cliente no puede insertar una tarea started ni un tramo
+ * abierto por su cuenta (ADR-0006).
+ */
+export async function createStartedTask(input: NewTask, startedAt: string): Promise<{ id: string }> {
+  const t = newTaskSchema.parse(input);
+  const row = unwrap(
+    await supabase.rpc('create_started_task', {
+      p_title: t.title,
+      p_area_id: t.area_id,
+      p_started_at: isoDate.parse(startedAt),
+      p_requester_id: t.requester_id,
+      p_work_type_id: t.work_type_id,
+      p_project_id: t.project_id,
+      p_priority: t.priority,
+      p_notes: t.notes,
+      p_due_date: t.due_date,
+    })
+  ) as { id: string };
+  return { id: row.id };
+}
+
 export async function createArea(input: NewArea): Promise<Area> {
   const row = newAreaSchema.parse(input);
   return unwrap(await supabase.from('areas').insert(row).select('id,name,color,track_by_type,sort_order').single());
@@ -204,7 +228,7 @@ export function errorMessage(e: unknown): string {
     if (/tasks_area_id_fkey/.test(e.message)) return 'No se puede borrar el área: tiene tareas asociadas.';
     if (/ended_after_started|entries: end must be after start/.test(e.message)) return 'El fin debe ser posterior al inicio.';
     if (/entries: overlap/.test(e.message)) return 'Hay tramos que se traslapan.';
-    if (/entries: cannot be in the future|task times: cannot be in the future|completed_at: cannot be in the future/.test(e.message)) return 'Las fechas no pueden estar en el futuro.';
+    if (/entries: cannot be in the future|started_at: cannot be in the future|task times: cannot be in the future|completed_at: cannot be in the future/.test(e.message)) return 'Las fechas no pueden estar en el futuro.';
     if (/completed_at: cannot be before started_at/.test(e.message)) return 'El término no puede ser anterior al inicio.';
     if (/entries: at least one entry/.test(e.message)) return 'Agrega al menos un tramo.';
     if (/has no times to update|cannot take completed_at/.test(e.message)) return 'Esa tarea no admite ese cambio de fechas.';
@@ -248,7 +272,6 @@ export async function fetchAllocated(taskId: string): Promise<TimeAllocated[]> {
   );
 }
 
-const isoDate = z.string().datetime({ offset: true });
 export const manualEntrySchema = z
   .object({
     task_id: uuid,
