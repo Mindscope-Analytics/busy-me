@@ -3,6 +3,7 @@ import { ChevronLeft } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ClientFields } from '@/components/ClientFields';
+import { QuickDaysSheet } from '@/components/QuickDaysSheet';
 import { ScreenShell } from '@/components/ScreenShell';
 import { TimeRangeFields } from '@/components/TimeRangeFields';
 import { AreaChip, Button, Card, DatePicker, Empty, FieldLabel, IconButton, Input, SectionHeader, SegmentedControl, Select, TimePicker } from '@/components/ui';
@@ -12,8 +13,9 @@ import { displayedClockSeconds } from '@/lib/board';
 import { confirmAsync } from '@/lib/confirm';
 import { defaultEntry, entryFromIso, entrySeconds, entryToIso, longEntryQuestion, momentToDate, validatePastWork, validateTaskTimes, type DraftEntry, type DraftMoment } from '@/lib/pastWork';
 import * as q from '@/lib/queries';
+import { quickDayEntries } from '@/lib/quickDays';
 import { deleteTaskMessage } from '@/lib/taskText';
-import { formatBusinessDateTime, formatBusinessTime, formatHm, formatHms, secondsSince, toBusinessDate } from '@/lib/time';
+import { formatBusinessDateTime, formatBusinessTime, formatHm, formatHms, formatWeekdayDate, secondsSince, toBusinessDate } from '@/lib/time';
 import type { Priority, TimeEntry } from '@/lib/types';
 import { colors, fonts, radius, type } from '@/theme/tokens';
 
@@ -31,6 +33,7 @@ export default function TaskDetailScreen() {
   const task = useMemo(() => tasks.find((t) => t.id === id), [tasks, id]);
 
   const [entries, setEntries] = useState<TimeEntry[]>([]);
+  const [addingDays, setAddingDays] = useState(false);
   const [allocated, setAllocated] = useState<Map<string, number>>(new Map());
   const [error, setError] = useState('');
 
@@ -185,6 +188,8 @@ export default function TaskDetailScreen() {
           />
         ))}
         <ManualEntry now={now} onAdd={(started_at, ended_at, note) => run(() => q.insertManualEntry({ task_id: task.id, started_at, ended_at, note }))} />
+        <Button label="Agregar días" variant="tint" size="sm" style={styles.selfStart} onPress={() => setAddingDays(true)} testID="add-days" />
+        <QuickDaysSheet visible={addingDays} onClose={() => setAddingDays(false)} onSave={(days) => run(() => q.insertDurationEntries(task.id, quickDayEntries(days, new Date())))} />
       </View>
 
       {error ? (
@@ -266,6 +271,21 @@ function EntryRow({
     if (question && !(await confirmAsync('Tramo muy largo', question, 'Sí, guardar'))) return;
     setErr('');
     await onSave(r);
+  }
+
+  // Tramo "duración" (Agregar días): no tiene horas reales; se muestra el día y cuánto fue.
+  if (entry.duration_only && !open) {
+    return (
+      <Card padding={12} style={styles.entry} testID="time-entry">
+        <View style={styles.entryHeader}>
+          <Text style={[type.monoSm, styles.entryClock]} testID="entry-duration-only">
+            Duración {formatHm(seconds)}
+          </Text>
+          <Button label="Borrar" variant="ghost" size="sm" onPress={() => void onDelete()} testID="entry-delete" />
+        </View>
+        <Text style={type.caption}>{formatWeekdayDate(toBusinessDate(new Date(entry.started_at)))} · sin horas</Text>
+      </Card>
+    );
   }
 
   return (

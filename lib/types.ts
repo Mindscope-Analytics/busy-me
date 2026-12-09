@@ -72,6 +72,8 @@ export interface TimeEntry {
   ended_at: string | null;
   duration_seconds: number | null;
   note: string | null;
+  /** true = capturado como duración por día, sin horas reales ("Agregar días"). */
+  duration_only?: boolean;
 }
 
 /** Fila de public.v_time_allocated. */
