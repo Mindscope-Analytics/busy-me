@@ -6,6 +6,7 @@ import { Fab } from '@/components/Fab';
 import { ScreenShell } from '@/components/ScreenShell';
 import { TimerBanners } from '@/components/TimerBanners';
 import { ActiveCard } from '@/components/now/ActiveCard';
+import { FixTimerSheet } from '@/components/now/FixTimerSheet';
 import { BacklogRows, BacklogToggle } from '@/components/now/BacklogSection';
 import { PendingList, PendingTable } from '@/components/now/PendingList';
 import { Banner, Button, Card, Empty, SectionHeader } from '@/components/ui';
@@ -21,7 +22,12 @@ import { colors, fonts, type } from '@/theme/tokens';
 export default function NowScreen() {
   const desktop = useIsDesktop();
   const board = useNowBoard();
-  return desktop ? <NowDesktop board={board} /> : <NowMobile board={board} />;
+  return (
+    <>
+      {desktop ? <NowDesktop board={board} /> : <NowMobile board={board} />}
+      <FixTimerSheet task={board.fixing} now={board.now} onClose={() => board.fixTimer(null)} onSave={board.saveTimerEnd} />
+    </>
+  );
 }
 
 function useLookups(board: NowBoard) {
@@ -38,7 +44,7 @@ function useLookups(board: NowBoard) {
 
 /** Avisos compartidos: error, aviso no bloqueante, primer uso y cronómetros olvidados. */
 function Notices({ board }: { board: NowBoard }) {
-  const { error, notice, setNotice, loading, catalogs, groups, now, act } = board;
+  const { error, notice, setNotice, loading, catalogs, groups, now, act, settings } = board;
   return (
     <>
       {error ? (
@@ -48,7 +54,7 @@ function Notices({ board }: { board: NowBoard }) {
       ) : null}
       {notice ? <Banner tone="warn" text={notice} testID="notice" actions={<Button label="Entendido" variant="ghost" size="sm" onPress={() => setNotice(null)} />} /> : null}
       {!loading && catalogs.areas.length === 0 ? <FirstUse /> : null}
-      <TimerBanners active={groups.active} now={now} act={act} />
+      <TimerBanners active={groups.active} now={now} act={act} staleHours={settings.staleTimerHours} />
     </>
   );
 }
@@ -87,9 +93,9 @@ function NowMobile({ board }: { board: NowBoard }) {
             </View>
           ) : (
             <>
-              <ActiveCard task={first} now={now} area={areaOf(first)} requester={requesterOf(first)} workType={workTypeOf(first)} variant="hero" onPause={() => void board.pause(first)} onComplete={() => void board.complete(first)} onOpen={() => board.open(first)} />
+              <ActiveCard task={first} now={now} area={areaOf(first)} requester={requesterOf(first)} workType={workTypeOf(first)} variant="hero" onPause={() => void board.pause(first)} onComplete={() => void board.complete(first)} onOpen={() => board.open(first)} staleHours={board.staleHoursOf(first)} onFixTimer={() => board.fixTimer(first)} />
               {rest.map((t) => (
-                <ActiveCard key={t.id} task={t} now={now} area={areaOf(t)} requester={requesterOf(t)} workType={workTypeOf(t)} variant="compact" onPause={() => void board.pause(t)} onComplete={() => void board.complete(t)} onOpen={() => board.open(t)} />
+                <ActiveCard key={t.id} task={t} now={now} area={areaOf(t)} requester={requesterOf(t)} workType={workTypeOf(t)} variant="compact" onPause={() => void board.pause(t)} onComplete={() => void board.complete(t)} onOpen={() => board.open(t)} staleHours={board.staleHoursOf(t)} onFixTimer={() => board.fixTimer(t)} />
               ))}
             </>
           )}
@@ -148,7 +154,7 @@ function NowDesktop({ board }: { board: NowBoard }) {
             </View>
           ) : (
             groups.active.map((t, i) => (
-              <ActiveCard key={t.id} task={t} now={now} area={areaOf(t)} requester={requesterOf(t)} workType={workTypeOf(t)} variant="grid" dark={i === 0} onPause={() => void board.pause(t)} onComplete={() => void board.complete(t)} onOpen={() => board.open(t)} />
+              <ActiveCard key={t.id} task={t} now={now} area={areaOf(t)} requester={requesterOf(t)} workType={workTypeOf(t)} variant="grid" dark={i === 0} onPause={() => void board.pause(t)} onComplete={() => void board.complete(t)} onOpen={() => board.open(t)} staleHours={board.staleHoursOf(t)} onFixTimer={() => board.fixTimer(t)} />
             ))
           )}
         </View>

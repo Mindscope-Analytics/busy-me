@@ -61,6 +61,7 @@ pnpm personal            # Docker → stack personal → respaldo → migracione
 pnpm personal:status     # estado, conteos por tabla, último respaldo
 pnpm personal:backup     # dump de solo datos a /mnt/c/Claude/BusyMe/backups (conserva 30)
 pnpm personal:down       # para el stack; los datos quedan en el volumen de Docker
+bash scripts/personal.sh stop-web   # para solo la web
 bash scripts/personal.sh restore <archivo.sql> [--apply]   # verifica en un stack temporal; --apply lo carga
 ```
 

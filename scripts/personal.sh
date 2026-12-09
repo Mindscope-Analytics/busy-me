@@ -10,6 +10,8 @@
 #                               (antes hace un respaldo nuevo; reemplaza TODOS los datos).
 #   status              Docker, stack, conteos por tabla, último respaldo, URLs.
 #   app                 up + export web (URL del stack personal) + servidor en http://localhost:8090.
+#                       Si ya hay un servidor de Busy Me en ese puerto lo reutiliza; nunca cambia de puerto.
+#   stop-web            Detiene el servidor web (el stack sigue arriba).
 #
 # Ajustes en ~/.busyme-personal/personal.env (se crea en el primer 'up').
 # NUNCA ejecuta `supabase db reset` ni `supabase stop --no-backup` sobre el stack personal.
@@ -90,7 +92,13 @@ do_status() {
   printf 'Docker:        %s\n' "$(docker_ok && echo ok || echo 'NO responde')"
   printf 'Workdir:       %s\n' "$PERSONAL_DIR"
   printf 'Stack:         %s\n' "$(stack_running "$PERSONAL_PROJECT_ID" && echo "arriba · API $LOCAL_API_URL · Mailpit $MAILPIT_URL" || echo detenido)"
-  printf 'Web local:     %s\n' "$LOCAL_WEB_URL"
+  local owner; owner="$(web_port_owner "$WEB_PORT")"
+  case "$owner" in
+    free) owner="detenida" ;;
+    "busyme "*) owner="sirviendo (PID ${owner#busyme })" ;;
+    *) owner="puerto $WEB_PORT ocupado por OTRO programa (PID ${owner#foreign })" ;;
+  esac
+  printf 'Web local:     %s · %s\n' "$LOCAL_WEB_URL" "$owner"
   printf 'API público:   %s\n' "${BUSYME_API_PUBLIC_URL:-"(no configurado: solo esta PC)"}"
   local lb; lb="$(latest_backup || true)"
   printf 'Respaldos:     %s · último: %s\n' "$(backup_dir)" "${lb:-ninguno}"
@@ -154,36 +162,96 @@ build_web() {
   printf '%s' "$stamp" > "$out/.busyme-stamp"
 }
 
+# Un solo arranque a la vez (P-018): el arranque automático y un doble clic pueden coincidir.
+# El segundo espera a que el primero deje el servidor arriba y entonces lo reutiliza.
+app_lock() {
+  mkdir -p "$PERSONAL_DIR"
+  exec 9>"$PERSONAL_DIR/app.lock"
+  flock -n 9 && return 0
+  log "Hay otro arranque de Busy Me en curso; espero a que termine (máx. 10 min)…"
+  flock -w 600 9 || die "El otro arranque de Busy Me no terminó en 10 min. Revisa el log (Busy Me - ver log.cmd)."
+}
+app_unlock() { flock -u 9 2>/dev/null || true; exec 9>&-; }
+
 # Sirve dist-personal/ ligado SOLO a 127.0.0.1 y lo verifica con `ss` antes de abrir el navegador.
 # La URL principal, también en la PC, es la del tailnet cuando la build apunta a él (misma sesión
 # en PC y celular); http://localhost:8090 queda como respaldo.
+#
+# Puerto ocupado (P-018): nunca se sirve en otro puerto (Tailscale apunta a este). `serve` 14.2.8
+# acepta `--no-port-switching` pero lo ignora (si el puerto responde, abre uno al azar), así que la
+# regla se impone aquí: antes de arrancar se mira quién ocupa el puerto y, después, se exige que
+# nuestro proceso sea quien escucha en él (pid_listens_on); si no, se mata y se aborta. Si quien lo ocupa es el servidor de Busy Me de este repo y responde, se REUTILIZA:
+# `serve` lee dist-personal/ del disco en cada petición, así que ya entrega la build recién
+# exportada, no se corta la sesión abierta en el celular y no hace falta matar ningún proceso. Si es
+# nuestro pero no responde, se reemplaza. Si es otro programa, se aborta con un mensaje claro.
 do_app() {
   ensure_node
+  app_lock
   do_up
   build_web
   local open_url="$LOCAL_WEB_URL"
   if [ -n "${BUSYME_WEB_PUBLIC_URL:-}" ] && [ -n "${BUSYME_API_PUBLIC_URL:-}" ] && [ "${WEB_API_URL:-}" = "$BUSYME_API_PUBLIC_URL" ]; then
     open_url="$BUSYME_WEB_PUBLIC_URL"
   fi
-  log "Sirviendo Busy Me en $LOCAL_WEB_URL, solo en 127.0.0.1 (Ctrl+C para parar; el stack sigue arriba)."
-  [ "$open_url" != "$LOCAL_WEB_URL" ] && log "URL principal (PC y celular, por Tailscale): $open_url"
   cd "$REPO_ROOT"
   [ -x node_modules/.bin/serve ] || die "Falta node_modules/.bin/serve: corre 'pnpm install' en $REPO_ROOT."
+  command -v ss >/dev/null 2>&1 || die "Falta 'ss' (iproute2): no puedo verificar que $WEB_PORT escuche solo en 127.0.0.1."
+  local owner; owner="$(web_port_owner "$WEB_PORT")"
+  case "$owner" in
+    "busyme "*)
+      if wait_http "$LOCAL_WEB_URL" 6 && loopback_only_listeners "$(port_listeners "$WEB_PORT")"; then
+        log "Busy Me ya está sirviendo en $LOCAL_WEB_URL (PID ${owner#busyme }); se reutiliza esa instancia con la build actual."
+        [ "$open_url" != "$LOCAL_WEB_URL" ] && log "URL principal (PC y celular, por Tailscale): $open_url"
+        app_unlock
+        [ "${BUSYME_OPEN_BROWSER:-0}" = 1 ] && open_url_windows "$open_url"
+        return 0
+      fi
+      warn "La instancia previa de Busy Me (PID ${owner#busyme }) no responde bien; la reemplazo."
+      stop_busyme_web "$WEB_PORT" || die "No pude detener la instancia previa de Busy Me en el puerto $WEB_PORT (PID ${owner#busyme })."
+      ;;
+    "foreign "*)
+      die "El puerto $WEB_PORT está ocupado por otro programa (PID ${owner#foreign }). Busy Me no se sirve en otro puerto (Tailscale apunta a $WEB_PORT): cierra ese programa y vuelve a intentar." ;;
+  esac
+  log "Sirviendo Busy Me en $LOCAL_WEB_URL, solo en 127.0.0.1 (Ctrl+C para parar; el stack sigue arriba)."
+  [ "$open_url" != "$LOCAL_WEB_URL" ] && log "URL principal (PC y celular, por Tailscale): $open_url"
   # El shim de .bin hace `exec node`, así que $pid es el servidor mismo (con `pnpm exec` sería pnpm
   # y matarlo podría dejar a serve huérfano; claude-review PR 19). El trap lo cierra al salir.
-  node_modules/.bin/serve dist-personal -l "tcp://127.0.0.1:$WEB_PORT" -s -n &
+  local quiet=(); [ "${BUSYME_SERVE_QUIET:-0}" = 1 ] && quiet=(-L)
+  node_modules/.bin/serve dist-personal -l "tcp://127.0.0.1:$WEB_PORT" -s -n --no-port-switching "${quiet[@]}" 9>&- &
   local pid=$!
   trap 'kill "$pid" 2>/dev/null || true' EXIT
-  wait_http "$LOCAL_WEB_URL" || { kill "$pid" 2>/dev/null || true; die "El servidor web no respondió en $LOCAL_WEB_URL."; }
-  command -v ss >/dev/null 2>&1 || { kill "$pid" 2>/dev/null || true; die "Falta 'ss' (iproute2): no puedo verificar que $WEB_PORT escuche solo en 127.0.0.1."; }
+  # No basta con que la URL responda: quien escucha en $WEB_PORT debe ser ESTE proceso. Si el
+  # puerto lo tiene un programa de Windows (WSL mirrored; `ss` no lo ve), contesta el otro y serve
+  # se va a un puerto al azar: se mata y se aborta.
+  if ! wait_http "$LOCAL_WEB_URL" || ! kill -0 "$pid" 2>/dev/null || ! pid_listens_on "$pid" "$WEB_PORT"; then
+    kill "$pid" 2>/dev/null || true
+    die "El servidor web no quedó en el puerto $WEB_PORT (¿lo usa otro programa?). Busy Me no se sirve en otro puerto. Si lo ocupa un programa de Windows, búscalo en PowerShell con 'netstat -ano | findstr :$WEB_PORT' y ciérralo."
+  fi
   local listeners; listeners="$(port_listeners "$WEB_PORT")"
   if ! loopback_only_listeners "$listeners"; then
     kill "$pid" 2>/dev/null || true
     die "El puerto $WEB_PORT no escucha solo en 127.0.0.1 (ss: ${listeners:-nada}). No se sirve la web."
   fi
   log "Verificado con ss: $WEB_PORT escucha solo en 127.0.0.1. La línea 'Network: http://<ip>:$WEB_PORT' de serve es informativa, no un bind."
+  app_unlock
   [ "${BUSYME_OPEN_BROWSER:-0}" = 1 ] && open_url_windows "$open_url"
-  wait "$pid"
+  # Un cierre pedido (stop-web o Ctrl+C: 0, 130 o 143) no es un fallo; cualquier otro código es una
+  # caída del servidor y debe notarse (el arranque automático avisa en Windows).
+  local rc=0; wait "$pid" || rc=$?
+  web_exit_is_stop "$rc" || die "El servidor web se cayó (código $rc). Vuelve a abrir Busy Me.cmd; si se repite, revisa el log."
+  log "Servidor web detenido. El stack sigue arriba (bash scripts/personal.sh down para pararlo)."
+}
+
+# Detiene el servidor web de Busy Me (solo una instancia propia verificada). El stack sigue arriba.
+do_stop_web() {
+  local owner; owner="$(web_port_owner "$WEB_PORT")"
+  case "$owner" in
+    free) log "No hay servidor web de Busy Me en el puerto $WEB_PORT." ;;
+    "busyme "*)
+      stop_busyme_web "$WEB_PORT" || die "No pude detener el servidor web (PID ${owner#busyme })."
+      log "Servidor web detenido (PID ${owner#busyme }). El stack de datos sigue arriba; para pararlo: bash scripts/personal.sh down. Para volver a abrir Busy Me: doble clic en Busy Me.cmd." ;;
+    *) die "El puerto $WEB_PORT lo ocupa otro programa (PID ${owner#foreign }), no Busy Me: no lo toco." ;;
+  esac
 }
 
 load_personal_env
@@ -194,6 +262,7 @@ case "$cmd" in
   restore) do_restore "$@" ;;
   status) do_status ;;
   app) do_app ;;
-  ""|-h|--help|help) sed -n '2,20p' "$0" ;;
-  *) die "Comando desconocido: $cmd (up|down|backup|restore|status|app)" ;;
+  stop-web) do_stop_web ;;
+  ""|-h|--help|help) sed -n '2,22p' "$0" ;;
+  *) die "Comando desconocido: $cmd (up|down|backup|restore|status|app|stop-web)" ;;
 esac

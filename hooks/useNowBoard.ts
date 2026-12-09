@@ -1,8 +1,8 @@
 import { router } from 'expo-router';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useBoard } from '@/hooks/useBoard';
 import { useNow } from '@/hooks/useNow';
-import { groupTasks, needsParallelConfirm, todaySeconds } from '@/lib/board';
+import { groupTasks, needsParallelConfirm, staleTimerHours, todaySeconds } from '@/lib/board';
 import { confirmAsync } from '@/lib/confirm';
 import * as q from '@/lib/queries';
 import type { Area, BoardTask, Requester, WorkType } from '@/lib/types';
@@ -14,7 +14,7 @@ import type { Area, BoardTask, Requester, WorkType } from '@/lib/types';
 export function useNowBoard() {
   const now = useNow();
   const board = useBoard();
-  const { tasks, catalogs, today, areaFilter, act } = board;
+  const { tasks, catalogs, today, settings, areaFilter, act } = board;
   const groups = useMemo(() => groupTasks(tasks, now, areaFilter), [tasks, now, areaFilter]);
   // Las activas de TODAS las áreas: el filtro no debe esconder tareas al contar el paralelo.
   const activeTotal = useMemo(() => tasks.filter((t) => t.status === 'started' && t.is_active).length, [tasks]);
@@ -54,7 +54,15 @@ export function useNowBoard() {
   const open = useCallback((t: BoardTask) => router.push({ pathname: '/task/[id]', params: { id: t.id } }), []);
   const newTask = useCallback(() => router.push('/task/new'), []);
 
-  return { ...board, now, groups, activeTotal, byId, todayTotal, todayByArea, activate, pause, complete, start, pauseAll, open, newTask };
+  // Cronómetro olvidado (P-018): horas abiertas si ya pasó el umbral de Ajustes, y la tarea cuya
+  // hora de fin se está corrigiendo (se cierra sola si deja de estar activa, p. ej. desde el celular).
+  const staleHoursOf = useCallback((t: BoardTask) => staleTimerHours(t, now, settings.staleTimerHours), [now, settings.staleTimerHours]);
+  const [fixingId, setFixingId] = useState<string | null>(null);
+  const fixing = useMemo(() => tasks.find((t) => t.id === fixingId && t.is_active) ?? null, [tasks, fixingId]);
+  const fixTimer = useCallback((t: BoardTask | null) => setFixingId(t?.id ?? null), []);
+  const saveTimerEnd = useCallback((t: BoardTask, end: Date) => act(() => q.cutTimerAt(t.id, end)), [act]);
+
+  return { ...board, now, groups, activeTotal, byId, todayTotal, todayByArea, activate, pause, complete, start, pauseAll, open, newTask, staleHoursOf, fixing, fixTimer, saveTimerEnd };
 }
 
 export type NowBoard = ReturnType<typeof useNowBoard>;

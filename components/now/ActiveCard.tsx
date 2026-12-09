@@ -20,10 +20,17 @@ export interface ActiveCardProps {
   onPause: () => void;
   onComplete: () => void;
   onOpen: () => void;
+  /** Horas que lleva abierto el cronómetro cuando ya pasó el umbral de olvido (P-018); null/undefined = sin aviso. */
+  staleHours?: number | null;
+  /** Abre la corrección de la hora de fin del tramo abierto. */
+  onFixTimer?: () => void;
 }
 
-/** Tarjeta de tarea activa con cronómetro en vivo (H:MM:SS). Meta: área · tipo de trabajo · solicitante; bandera si es prioridad Alta. */
-export const ActiveCard = memo(function ActiveCard({ task, now, area, requester, workType, variant, dark, onPause, onComplete, onOpen }: ActiveCardProps) {
+/**
+ * Tarjeta de tarea activa con cronómetro en vivo (H:MM:SS). Meta: área · tipo de trabajo · solicitante; bandera si es prioridad Alta.
+ * Si el tramo abierto ya pasó el umbral de olvido lleva un aviso con "Corregir fin" (P-018).
+ */
+export const ActiveCard = memo(function ActiveCard({ task, now, area, requester, workType, variant, dark, onPause, onComplete, onOpen, staleHours, onFixTimer }: ActiveCardProps) {
   const clock = formatHms(displayedClockSeconds(task, now));
   const isDark = variant === 'hero' || (variant === 'grid' && dark);
   // Tipo de trabajo junto al área, en todas las variantes (P-016); solo si el área desglosa por tipo.
@@ -48,14 +55,25 @@ export const ActiveCard = memo(function ActiveCard({ task, now, area, requester,
     </Pressable>
   );
 
+  const stale =
+    staleHours != null ? (
+      <View style={[styles.stale, isDark && styles.staleDark, variant === 'compact' && styles.staleCompact]} accessibilityRole="alert" testID="stale-timer">
+        <Text style={[styles.staleText, isDark && styles.staleTextDark]} testID="stale-timer-text">
+          Lleva {staleHours} h corriendo — ¿lo dejaste prendido?
+        </Text>
+        {onFixTimer ? <Button label="Corregir fin" variant="secondary" size="sm" onDark={isDark} onPress={onFixTimer} testID="fix-timer" /> : null}
+      </View>
+    ) : null;
+
   if (variant === 'compact') {
     return (
-      <Card padding={0} style={styles.compact} testID={`task-${task.id}`} accessibilityLabel={task.title}>
+      <Card padding={0} style={[styles.compact, stale ? styles.compactWrap : null]} testID={`task-${task.id}`} accessibilityLabel={task.title}>
         {title}
         <Text style={[type.monoMd, styles.clockCompact]} testID="clock">
           {clock}
         </Text>
         <IconButton icon={Pause} label="Pausar" onPress={onPause} testID="pause" />
+        {stale}
       </Card>
     );
   }
@@ -69,6 +87,7 @@ export const ActiveCard = memo(function ActiveCard({ task, now, area, requester,
           {clock}
         </Text>
       </View>
+      {stale}
       <View style={styles.actions}>
         {variant === 'grid' ? (
           <>
@@ -102,6 +121,13 @@ const styles = StyleSheet.create({
   titleGrid: { fontSize: 16, lineHeight: 21 },
   titleDark: { color: colors.onNavy },
   clockCompact: { color: colors.tealDeep },
+  compactWrap: { flexWrap: 'wrap' },
+  // Aviso de cronómetro olvidado: ámbar sobre claro, ámbar claro sobre navy elevado (contraste en tests/contrast.test.ts).
+  stale: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 10, backgroundColor: colors.soonBg },
+  staleDark: { backgroundColor: colors.navyRaised },
+  staleCompact: { flexBasis: '100%' },
+  staleText: { fontFamily: fonts.textMedium, fontSize: 13, lineHeight: 18, color: colors.soon, flexShrink: 1 },
+  staleTextDark: { color: colors.soonOnNavy },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   spacer: { flex: 1 },
   flex: { flex: 1 },

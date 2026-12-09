@@ -58,7 +58,7 @@ export function PendingList({ tasks, now, areaOf, requesterOf, workTypeOf, onAct
 
 /**
  * Escritorio: tabla Tarea · Tipo (si alguna área desglosa por tipo) · Solicitante · Vence · Tiempo · Activar.
- * Columnas según el contenido (P-017): Vence y Tiempo angostas y fijas; Tipo y Solicitante crecen
+ * Columnas según el contenido (P-017): Vence y Tiempo angostas y fijas (Tiempo en una sola línea, P-018); Tipo y Solicitante crecen
  * con base propia; el título conserva la mayor parte. Lo que no cabe se trunca con elipsis y el
  * texto completo aparece como tooltip al pasar el mouse (Truncate).
  */
@@ -106,7 +106,7 @@ export function PendingTable({ tasks, now, areaOf, requesterOf, workTypeOf, onAc
                   </Text>
                 )}
               </View>
-              <Text style={[type.monoSm, styles.colTime, styles.clock]} testID="clock">
+              <Text style={[type.monoSm, styles.colTime, styles.clock]} numberOfLines={1} testID="clock">
                 {formatHm(displayedClockSeconds(t, now))}
               </Text>
               <View style={styles.colAction}>
@@ -119,6 +119,9 @@ export function PendingTable({ tasks, now, areaOf, requesterOf, workTypeOf, onAc
     </Card>
   );
 }
+
+/** Ancho fijo de la columna Tiempo de la tabla de Pendientes. */
+export const PENDING_TIME_COL_WIDTH = 76;
 
 const styles = StyleSheet.create({
   list: { overflow: 'hidden' },
@@ -145,6 +148,7 @@ const styles = StyleSheet.create({
   colType: { flexGrow: 2, flexShrink: 0, flexBasis: 165 },
   colRequester: { flexGrow: 1, flexShrink: 1, flexBasis: 120, minWidth: 70 },
   colDue: { width: 112, flexShrink: 0 },
-  colTime: { width: 60, flexShrink: 0 },
+  // 76 px: cabe "999h 59m" (8 caracteres de JetBrains Mono a 13 px ≈ 7.8 px c/u = 62.4 px) con margen; nunca se parte (P-018).
+  colTime: { width: PENDING_TIME_COL_WIDTH, flexShrink: 0 },
   colAction: { width: 96, flexShrink: 0, alignItems: 'flex-end' },
 });
