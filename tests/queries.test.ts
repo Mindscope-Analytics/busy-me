@@ -293,3 +293,32 @@ describe('campos comerciales (P-019)', () => {
     expect(q.errorMessage(new Error('duplicate key value violates unique constraint "clients_user_name_key"'))).toBe('Ya existe un cliente con ese nombre.');
   });
 });
+
+describe('insertDurationEntries ("Agregar días", P-019)', () => {
+  it('un solo insert con todos los días, marcados duration_only y sin nota', async () => {
+    mock.calls.length = 0;
+    mock.push({ data: null });
+    await q.insertDurationEntries(TASK, [
+      { started_at: '2026-01-12T15:00:00.000Z', ended_at: '2026-01-12T16:30:00.000Z' },
+      { started_at: '2026-01-13T15:00:00.000Z', ended_at: '2026-01-13T16:00:00.000Z' },
+    ]);
+    expect(mock.calls).toHaveLength(1);
+    expect(mock.calls[0].table).toBe('time_entries');
+    expect(mock.calls[0].chain[0]).toEqual({
+      method: 'insert',
+      args: [[
+        { task_id: TASK, started_at: '2026-01-12T15:00:00.000Z', ended_at: '2026-01-12T16:30:00.000Z', note: null, duration_only: true },
+        { task_id: TASK, started_at: '2026-01-13T15:00:00.000Z', ended_at: '2026-01-13T16:00:00.000Z', note: null, duration_only: true },
+      ]],
+    });
+  });
+  it('rechaza lista vacía, fin antes del inicio, futuro e id inválido sin tocar la base', async () => {
+    mock.calls.length = 0;
+    await expect(q.insertDurationEntries(TASK, [])).rejects.toThrow();
+    await expect(q.insertDurationEntries(TASK, [{ started_at: '2026-01-12T16:00:00.000Z', ended_at: '2026-01-12T15:00:00.000Z' }])).rejects.toThrow();
+    const future = new Date(Date.now() + 3600_000).toISOString();
+    await expect(q.insertDurationEntries(TASK, [{ started_at: new Date().toISOString(), ended_at: future }])).rejects.toThrow();
+    await expect(q.insertDurationEntries('x', [{ started_at: '2026-01-12T15:00:00.000Z', ended_at: '2026-01-12T16:00:00.000Z' }])).rejects.toThrow();
+    expect(mock.calls).toHaveLength(0);
+  });
+});

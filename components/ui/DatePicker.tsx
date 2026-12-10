@@ -12,6 +12,8 @@ export interface CalendarMonthProps {
   /** 'YYYY-MM-DD' seleccionada. */
   value: string | null;
   onSelect: (ymd: string) => void;
+  /** Selección múltiple: días marcados además de `value` (P-019, "Agregar días"). */
+  selectedDays?: string[];
   /** Hoy (America/Mexico_City). Resaltado con borde cerulean. */
   today: string;
   /** Último día elegible ('YYYY-MM-DD'); los posteriores se deshabilitan. */
@@ -23,7 +25,7 @@ export interface CalendarMonthProps {
  * Calendario mensual: semana que empieza en lunes, nombres en español, hoy con borde cerulean,
  * seleccionado en cerulean, navegación de mes. Una sola implementación JS (web y Android).
  */
-export function CalendarMonth({ value, onSelect, today, max, testID }: CalendarMonthProps) {
+export function CalendarMonth({ value, onSelect, selectedDays, today, max, testID }: CalendarMonthProps) {
   const [ym, setYm] = useState<YearMonth>(() => yearMonthOf(value ?? today));
   useEffect(() => {
     if (value) setYm(yearMonthOf(value));
@@ -49,7 +51,7 @@ export function CalendarMonth({ value, onSelect, today, max, testID }: CalendarM
         <View key={i} style={styles.week}>
           {row.map((ymd, j) => {
             if (!ymd) return <View key={`e-${j}`} style={styles.cell} />;
-            const selected = ymd === value;
+            const selected = ymd === value || (selectedDays?.includes(ymd) ?? false);
             const isToday = ymd === today;
             const disabled = max !== undefined && ymd > max;
             return (

@@ -297,7 +297,7 @@ export async function fetchTimeEntries(taskId: string): Promise<TimeEntry[]> {
   return unwrap(
     await supabase
       .from('time_entries')
-      .select('id,task_id,started_at,ended_at,duration_seconds,note')
+      .select('id,task_id,started_at,ended_at,duration_seconds,note,duration_only')
       .eq('task_id', uuid.parse(taskId))
       .order('started_at', { ascending: false })
   );
@@ -331,6 +331,22 @@ export const entryPatchSchema = z
   .object({ started_at: isoDate, ended_at: isoDate, note: z.string().trim().max(500).nullable() })
   .refine((e) => new Date(e.ended_at) > new Date(e.started_at), { message: 'El fin debe ser posterior al inicio.' });
 
+export const durationEntriesSchema = z
+  .array(
+    z
+      .object({ task_id: uuid, started_at: isoDate, ended_at: isoDate, note: z.null(), duration_only: z.literal(true) })
+      .refine((e) => new Date(e.ended_at) > new Date(e.started_at), { message: 'El fin debe ser posterior al inicio.' })
+      .refine((e) => new Date(e.ended_at).getTime() <= Date.now(), { message: 'Los días no pueden estar en el futuro.' })
+  )
+  .min(1, 'Elige al menos un día.')
+  .max(62);
+
+/** "Agregar días": un tramo cerrado y marcado "duración" por día, en un solo insert. */
+export async function insertDurationEntries(taskId: string, entries: { started_at: string; ended_at: string }[]): Promise<void> {
+  const rows = durationEntriesSchema.parse(entries.map((e) => ({ task_id: taskId, started_at: e.started_at, ended_at: e.ended_at, note: null, duration_only: true })));
+  unwrap(await supabase.from('time_entries').insert(rows));
+}
+
 /** Corrige un tramo CERRADO. Un tramo abierto no se edita: primero se pausa. */
 export async function updateTimeEntry(entryId: string, patch: z.input<typeof entryPatchSchema>): Promise<void> {
   const row = entryPatchSchema.parse(patch);
@@ -363,7 +379,7 @@ export async function cutTimerAt(taskId: string, cutoff: Date): Promise<void> {
 
 // ── Trabajo pasado (P-013): todo por RPC, nunca insert directo de una tarea done ─────────
 const closedEntrySchema = z
-  .object({ started_at: isoDate, ended_at: isoDate, note: z.string().trim().max(500).nullable() })
+  .object({ started_at: isoDate, ended_at: isoDate, note: z.string().trim().max(500).nullable(), duration_only: z.boolean().optional() })
   .refine((e) => new Date(e.ended_at) > new Date(e.started_at), { message: 'El fin debe ser posterior al inicio.' });
 
 export const pastTaskSchema = newTaskSchema

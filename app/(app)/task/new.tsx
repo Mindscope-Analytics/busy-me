@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
-import { Plus } from 'lucide-react-native';
+import { Plus, X } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ClientFields } from '@/components/ClientFields';
+import { QuickDaysSheet } from '@/components/QuickDaysSheet';
 import { TimeRangeFields } from '@/components/TimeRangeFields';
 import { AreaChip, Button, Card, DatePicker, FieldLabel, IconButton, Input, SegmentedControl, Select, SettingRow, SheetFrame, Switch, TimePicker } from '@/components/ui';
 import { useBoard } from '@/hooks/useBoard';
@@ -11,7 +12,8 @@ import { confirmAsync } from '@/lib/confirm';
 import { needsParallelConfirm } from '@/lib/board';
 import { defaultEntry, defaultStartMoment, earlierStartSeconds, entrySeconds, entryToIso, lastEndMoment, LONG_ENTRY_SECONDS, longEntryQuestion, longStartQuestion, momentToDate, nextEntry, totalSeconds, validateEarlierStart, validatePastWork, type DraftEntry, type DraftMoment } from '@/lib/pastWork';
 import * as q from '@/lib/queries';
-import { addDays, formatHm, nextFriday, toBusinessDate } from '@/lib/time';
+import { quickDayEntries, quickDaysTotalSeconds, quickEntryClock, validateQuickDays, type QuickDay } from '@/lib/quickDays';
+import { addDays, formatHm, formatWeekdayDate, nextFriday, toBusinessDate } from '@/lib/time';
 import type { Priority } from '@/lib/types';
 import { AREA_PALETTE, colors, fonts, radius } from '@/theme/tokens';
 
@@ -64,7 +66,17 @@ export default function NewTaskScreen() {
   // "Ya la hice": tramos y término (por defecto sigue al fin del último tramo hasta que se edita).
   const [entries, setEntries] = useState<DraftEntry[]>(() => [defaultEntry(new Date())]);
   const [completed, setCompleted] = useState<DraftMoment | null>(null);
-  const completedShown = completed ?? lastEndMoment(entries) ?? { date: today, time: '18:00' };
+  // "Agregar días": duración por día, sin horas. Con días, los tramos con horas son opcionales.
+  const [quickDays, setQuickDays] = useState<QuickDay[]>([]);
+  const [addingDays, setAddingDays] = useState(false);
+  const lastQuick = quickDayEntries(quickDays, new Date())
+    .map(quickEntryClock)
+    .map((c) => ({ date: c.date, time: c.end }))
+    .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`))
+    .pop();
+  const lastManual = lastEndMoment(entries);
+  const lastEnd = lastManual && lastQuick ? (`${lastManual.date} ${lastManual.time}` >= `${lastQuick.date} ${lastQuick.time}` ? lastManual : lastQuick) : (lastManual ?? lastQuick);
+  const completedShown = completed ?? lastEnd ?? { date: today, time: '18:00' };
 
   // Si la hoja se abre antes de que lleguen los catálogos, toma la primera área al llegar.
   useEffect(() => {
@@ -127,11 +139,15 @@ export default function NewTaskScreen() {
       opportunity: area?.uses_commercial_fields ? opportunity : null,
     };
     if (mode === 'done') {
-      const problem = validatePastWork(entries, leaveOpen ? null : completedShown, new Date());
+      const at = new Date();
+      // Sin tramos con horas solo se puede guardar si hay días ("Agregar días").
+      const problem = entries.length > 0 || quickDays.length === 0 ? validatePastWork(entries, leaveOpen ? null : completedShown, at) : null;
       if (problem) return setError(problem);
+      const quickProblem = quickDays.length > 0 ? validateQuickDays(quickDays, at) : null;
+      if (quickProblem) return setError(quickProblem);
       const question = longEntryQuestion(entries);
       if (question && !(await confirmAsync('Tramo muy largo', question, 'Sí, guardar'))) return;
-      const iso = entries.map(entryToIso).filter((e): e is NonNullable<typeof e> => e !== null);
+      const iso = [...entries.map(entryToIso).filter((e): e is NonNullable<typeof e> => e !== null), ...quickDayEntries(quickDays, at)];
       const completedAt = leaveOpen ? null : (momentToDate(completedShown)?.toISOString() ?? null);
       const created = await run(() => q.registerPastTask({ ...base, entries: iso, completed_at: completedAt, leave_open: leaveOpen }));
       if (created) router.back();
@@ -168,7 +184,7 @@ export default function NewTaskScreen() {
   ];
   const dueIsQuick = quick.some((d) => d.value === due);
   const toggleDue = (v: string) => setDue((cur) => (cur === v ? null : v));
-  const total = totalSeconds(entries);
+  const total = totalSeconds(entries) + quickDaysTotalSeconds(quickDays);
   const saveLabel = busy ? 'Guardando…' : mode === 'done' ? (leaveOpen ? 'Guardar y dejar abierta' : 'Guardar en Completadas') : startedEarlier ? 'Guardar y activar' : startNow ? 'Guardar e iniciar' : 'Guardar en Por iniciar';
 
   return (
@@ -249,17 +265,41 @@ export default function NewTaskScreen() {
                   maxDate={today}
                   seconds={entrySeconds(e)}
                   onChange={(next) => setEntries((cur) => cur.map((x, j) => (j === i ? next : x)))}
-                  onRemove={entries.length > 1 ? () => setEntries((cur) => cur.filter((_, j) => j !== i)) : undefined}
+                  onRemove={entries.length > 1 || quickDays.length > 0 ? () => setEntries((cur) => cur.filter((_, j) => j !== i)) : undefined}
                   testID={`entry-${i}`}
                 />
               </Card>
             ))}
             <View style={styles.rowBetween}>
-              <Button label="+ Agregar tramo" variant="tint" size="sm" onPress={() => setEntries((cur) => [...cur, nextEntry(cur[cur.length - 1])])} testID="add-entry" />
+              <View style={styles.wrap}>
+                <Button label="+ Agregar tramo" variant="tint" size="sm" onPress={() => setEntries((cur) => [...cur, cur.length > 0 ? nextEntry(cur[cur.length - 1]) : defaultEntry(new Date())])} testID="add-entry" />
+                <Button label="+ Agregar días" variant="tint" size="sm" onPress={() => setAddingDays(true)} testID="add-days" />
+              </View>
               <Text style={styles.total} testID="past-total">
                 Total {formatHm(total)}
               </Text>
             </View>
+            {quickDays.length > 0 ? (
+              <View style={styles.wrap} testID="quick-days-list">
+                {quickDays.map((d) => (
+                  <View key={d.day} style={styles.dayChip} testID={`quick-chip-${d.day}`}>
+                    <Text style={styles.dayChipText}>
+                      {formatWeekdayDate(d.day)} · {formatHm(d.minutes * 60)}
+                    </Text>
+                    <IconButton icon={X} label={`Quitar ${formatWeekdayDate(d.day)}`} variant="ghost" size={36} onPress={() => setQuickDays((cur) => cur.filter((x) => x.day !== d.day))} testID={`quick-chip-${d.day}-remove`} />
+                  </View>
+                ))}
+              </View>
+            ) : null}
+            <QuickDaysSheet
+              visible={addingDays}
+              onClose={() => setAddingDays(false)}
+              onSave={(days) => {
+                // Un día que ya estaba toma la duración nueva.
+                setQuickDays((cur) => [...cur.filter((c) => !days.some((d) => d.day === c.day)), ...days].sort((a, b) => a.day.localeCompare(b.day)));
+                return true;
+              }}
+            />
             <SettingRow title="Sigue abierta" description="Queda en Pendientes con este tiempo, lista para Activar." nativeID="leave-open-label" control={<Switch value={leaveOpen} onValueChange={setLeaveOpen} label="Sigue abierta" testID="leave-open" />} />
             {!leaveOpen ? (
               <>
@@ -335,4 +375,6 @@ const styles = StyleSheet.create({
   footer: { gap: 8 },
   warn: { fontFamily: fonts.textMedium, fontSize: 13, color: colors.overdue },
   error: { fontFamily: fonts.text, fontSize: 13, color: colors.overdue },
+  dayChip: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingLeft: 10, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  dayChipText: { fontFamily: fonts.text, fontSize: 13, color: colors.text },
 });
