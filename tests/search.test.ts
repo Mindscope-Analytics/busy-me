@@ -25,3 +25,14 @@ describe('searchTasks', () => {
     expect(searchTasks(tasks, 'nada que ver', requester)).toEqual([]);
   });
 });
+
+describe('búsqueda por cliente y oportunidad (P-019)', () => {
+  // La pantalla arma el texto asociado: solicitante + cliente + oportunidad.
+  const extra = (t: { id: string }) => (t.id === 'a2' ? 'Cliente Uno Oportunidad de renovación' : undefined);
+  it('encuentra por cliente y por oportunidad, sin acentos ni mayúsculas, y combina con el título', () => {
+    expect(searchTasks(tasks, 'cliente uno', extra).map((t) => t.id)).toEqual(['a2']);
+    expect(searchTasks(tasks, 'RENOVACION', extra).map((t) => t.id)).toEqual(['a2']);
+    expect(searchTasks(tasks, 'soporte renovación', extra).map((t) => t.id)).toEqual(['a2']);
+    expect(searchTasks(tasks, 'cliente dos', extra)).toEqual([]);
+  });
+});

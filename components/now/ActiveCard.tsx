@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, Dot, DueBadge, IconButton, PriorityFlag, priorityTextStyle } from '@/components/ui';
 import { displayedClockSeconds } from '@/lib/board';
 import { daysToDue, formatHms } from '@/lib/time';
-import type { Area, BoardTask, Requester, WorkType } from '@/lib/types';
+import { clientLabel } from '@/lib/clients';
+import type { Area, BoardTask, Client, Requester, WorkType } from '@/lib/types';
 import { colors, fonts, tintForDark, type } from '@/theme/tokens';
 
 export interface ActiveCardProps {
@@ -13,6 +14,8 @@ export interface ActiveCardProps {
   area?: Area;
   requester?: Requester;
   workType?: WorkType;
+  /** Cliente, ya filtrado por la pantalla: solo si el área usa campos comerciales (P-019). */
+  client?: Client;
   /** hero: navy grande (primera activa en celular). compact: fila blanca con Pausar. grid: tarjeta de escritorio. */
   variant: 'hero' | 'compact' | 'grid';
   /** grid: la primera activa va en navy. */
@@ -27,14 +30,14 @@ export interface ActiveCardProps {
 }
 
 /**
- * Tarjeta de tarea activa con cronómetro en vivo (H:MM:SS). Meta: área · tipo de trabajo · solicitante; bandera si es prioridad Alta.
+ * Tarjeta de tarea activa con cronómetro en vivo (H:MM:SS). Meta: área · cliente · tipo de trabajo · solicitante; bandera si es prioridad Alta.
  * Si el tramo abierto ya pasó el umbral de olvido lleva un aviso con "Corregir fin" (P-018).
  */
-export const ActiveCard = memo(function ActiveCard({ task, now, area, requester, workType, variant, dark, onPause, onComplete, onOpen, staleHours, onFixTimer }: ActiveCardProps) {
+export const ActiveCard = memo(function ActiveCard({ task, now, area, requester, workType, client, variant, dark, onPause, onComplete, onOpen, staleHours, onFixTimer }: ActiveCardProps) {
   const clock = formatHms(displayedClockSeconds(task, now));
   const isDark = variant === 'hero' || (variant === 'grid' && dark);
   // Tipo de trabajo junto al área, en todas las variantes (P-016); solo si el área desglosa por tipo.
-  const metaParts = [area?.name, area?.track_by_type ? workType?.name : undefined, requester?.name].filter(Boolean);
+  const metaParts = [area?.name, clientLabel(client), area?.track_by_type ? workType?.name : undefined, requester?.name].filter(Boolean);
   const meta = (
     <View style={styles.meta}>
       {area ? <Dot color={isDark ? tintForDark(area.color) : area.color} /> : null}

@@ -5,7 +5,8 @@ import { Button, Card, Dot, DueBadge, Empty, PriorityFlag, priorityTextStyle } f
 import { Truncate } from '@/components/ui/Truncate';
 import { displayedClockSeconds } from '@/lib/board';
 import { daysToDue, formatHm, formatShortDate } from '@/lib/time';
-import type { Area, BoardTask, Requester, WorkType } from '@/lib/types';
+import { clientLabel } from '@/lib/clients';
+import type { Area, BoardTask, Client, Requester, WorkType } from '@/lib/types';
 import { colors, fonts, type } from '@/theme/tokens';
 
 export interface PendingProps {
@@ -15,12 +16,14 @@ export interface PendingProps {
   requesterOf: (t: BoardTask) => Requester | undefined;
   /** Tipo de trabajo; undefined si la tarea no tiene o su área no desglosa por tipo. */
   workTypeOf: (t: BoardTask) => WorkType | undefined;
+  /** Cliente; undefined si la tarea no tiene o su área no usa campos comerciales (P-019). */
+  clientOf?: (t: BoardTask) => Client | undefined;
   onActivate: (t: BoardTask) => void;
   onOpen: (t: BoardTask) => void;
 }
 
-/** Celular: lista blanca con filas (bandera de prioridad + título, punto + solicitante/área · tipo + badge) y botón Activar. El tiempo acumulado vive en el detalle. */
-export function PendingList({ tasks, now, areaOf, requesterOf, workTypeOf, onActivate, onOpen }: PendingProps) {
+/** Celular: lista blanca con filas (bandera de prioridad + título, punto + solicitante/área · cliente · tipo + badge) y botón Activar. El tiempo acumulado vive en el detalle. */
+export function PendingList({ tasks, now, areaOf, requesterOf, workTypeOf, clientOf, onActivate, onOpen }: PendingProps) {
   if (tasks.length === 0) return <Empty text="Sin pendientes" />;
   return (
     <Card padding={0} style={styles.list}>
@@ -29,7 +32,7 @@ export function PendingList({ tasks, now, areaOf, requesterOf, workTypeOf, onAct
         const requester = requesterOf(t);
         const workType = workTypeOf(t);
         const days = daysToDue(t.due_date, now);
-        const who = [requester?.name ?? area?.name, workType?.name].filter(Boolean).join(' · ');
+        const who = [requester?.name ?? area?.name, clientLabel(clientOf?.(t)), workType?.name].filter(Boolean).join(' · ');
         return (
           <View key={t.id} style={[styles.row, i < tasks.length - 1 && styles.rowDivider]} testID={`task-${t.id}`} accessibilityLabel={t.title}>
             <Pressable onPress={() => onOpen(t)} accessibilityRole="button" accessibilityLabel={t.title} testID="open-task" style={styles.body}>
@@ -57,16 +60,17 @@ export function PendingList({ tasks, now, areaOf, requesterOf, workTypeOf, onAct
 }
 
 /**
- * Escritorio: tabla Tarea · Tipo (si alguna área desglosa por tipo) · Solicitante · Vence · Tiempo · Activar.
+ * Escritorio: tabla Tarea · Cliente (si alguna área usa campos comerciales) · Tipo (si alguna área desglosa por tipo) · Solicitante · Vence · Tiempo · Activar.
  * Columnas según el contenido (P-017): Vence y Tiempo angostas y fijas (Tiempo en una sola línea, P-018); Tipo y Solicitante crecen
  * con base propia; el título conserva la mayor parte. Lo que no cabe se trunca con elipsis y el
  * texto completo aparece como tooltip al pasar el mouse (Truncate).
  */
-export function PendingTable({ tasks, now, areaOf, requesterOf, workTypeOf, onActivate, onOpen, withType }: PendingProps & { withType: boolean }) {
+export function PendingTable({ tasks, now, areaOf, requesterOf, workTypeOf, clientOf, onActivate, onOpen, withType, withClient }: PendingProps & { withType: boolean; withClient?: boolean }) {
   return (
     <Card padding={0} style={styles.table}>
       <View style={[styles.trow, styles.thead]}>
         <Text style={[styles.th, styles.colTitle]}>Tarea</Text>
+        {withClient ? <Text style={[styles.th, styles.colClient]}>Cliente</Text> : null}
         {withType ? <Text style={[styles.th, styles.colType]}>Tipo</Text> : null}
         <Text style={[styles.th, styles.colRequester]}>Solicitante</Text>
         <Text style={[styles.th, styles.colDue]}>Vence</Text>
@@ -89,6 +93,11 @@ export function PendingTable({ tasks, now, areaOf, requesterOf, workTypeOf, onAc
                 <PriorityFlag priority={t.priority} />
                 <Truncate style={[styles.title, priorityTextStyle(t.priority)]}>{t.title}</Truncate>
               </Pressable>
+              {withClient ? (
+                <Truncate style={[styles.cell, styles.colClient, styles.secondary]} testID="row-client">
+                  {clientLabel(clientOf?.(t)) ?? '—'}
+                </Truncate>
+              ) : null}
               {withType ? (
                 <Truncate style={[styles.cell, styles.colType, styles.secondary]} testID="row-work-type">
                   {workTypeOf(t)?.name ?? '—'}
@@ -145,6 +154,8 @@ const styles = StyleSheet.create({
   // falta de ancho (el título se lleva la mayor parte al crecer: 4:2:1). Lo que no cabe se
   // trunca con elipsis y el texto completo va en el tooltip (Truncate).
   colTitle: { flexGrow: 4, flexShrink: 1, flexBasis: 240, minWidth: 120 },
+  // Cliente: como Tipo, parte de una base propia y se ajusta al contenido; cede antes que Tipo si falta ancho.
+  colClient: { flexGrow: 2, flexShrink: 1, flexBasis: 150, minWidth: 90 },
   colType: { flexGrow: 2, flexShrink: 0, flexBasis: 165 },
   colRequester: { flexGrow: 1, flexShrink: 1, flexBasis: 120, minWidth: 70 },
   colDue: { width: 112, flexShrink: 0 },

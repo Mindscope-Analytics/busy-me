@@ -31,6 +31,8 @@ export const testTask: BoardTask = {
   total_clock_seconds: 0,
   total_allocated_seconds: 0,
   days_to_due: null,
+  client_id: null,
+  opportunity: null,
 };
 
 /** Día de negocio de hoy (America/Mexico_City), para filas de v_time_allocated en los tests. */
@@ -39,6 +41,8 @@ export const todayYmd = () => toBusinessDate(new Date());
 export const TEST_AREA_B_ID = '11111111-1111-4111-8111-222222222222';
 export const TEST_REQUESTER_ID = '33333333-3333-4333-8333-333333333333';
 export const TEST_WORK_TYPE_ID = '44444444-4444-4444-8444-444444444444';
+export const TEST_CLIENT_ID = '55555555-5555-4555-8555-555555555555';
+export const TEST_CLIENT_B_ID = '55555555-5555-4555-8555-666666666666';
 
 /** Tarea ficticia a partir de la de ejemplo. */
 export function makeTask(partial: Partial<BoardTask> & { id: string }): BoardTask {
@@ -76,6 +80,12 @@ export const fixtureAreas = [
 ];
 export const fixtureRequesters = [{ id: TEST_REQUESTER_ID, area_id: TEST_AREA_ID, name: 'Solicitante 1' }];
 export const fixtureWorkTypes = [{ id: TEST_WORK_TYPE_ID, area_id: TEST_AREA_ID, name: 'Tipo A' }];
+/** P-019: las mismas áreas con campos comerciales activos en el Área A, y dos clientes ficticios. */
+export const fixtureCommercialAreas = fixtureAreas.map((a) => ({ ...a, uses_commercial_fields: a.id === TEST_AREA_ID }));
+export const fixtureClients: { id: string; name: string; client_type: 'EU' | 'SI' | 'OEM' | null }[] = [
+  { id: TEST_CLIENT_ID, name: 'Cliente 1', client_type: 'SI' },
+  { id: TEST_CLIENT_B_ID, name: 'Cliente 2', client_type: null },
+];
 
 export interface AppMockOptions {
   signedIn: boolean;
@@ -83,6 +93,7 @@ export interface AppMockOptions {
   areas?: unknown[];
   requesters?: unknown[];
   workTypes?: unknown[];
+  clients?: unknown[];
   /** Filas de v_time_allocated: se devuelven para cualquier consulta (hoy o rango). */
   today?: { task_id: string; allocated_seconds: number; day?: string }[];
   /** Fila de profiles (ajustes). */
@@ -97,6 +108,7 @@ export function createAppSupabaseMock(opts: AppMockOptions) {
     areas: opts.areas ?? [{ id: TEST_AREA_ID, name: 'Área A', color: '#2E6FF2', track_by_type: false, sort_order: 0 }],
     requesters: opts.requesters ?? [],
     work_types: opts.workTypes ?? [],
+    clients: opts.clients ?? [],
     v_time_allocated: opts.today ?? [],
     profiles: opts.profile ? [opts.profile] : [],
     time_entries: opts.timeEntries ?? [],

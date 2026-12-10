@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button } from '@/components/ui/Button';
 import { Sheet } from '@/components/ui/Sheet';
+import { normalizeText } from '@/lib/search';
 import { colors, fonts, radius } from '@/theme/tokens';
 
 export interface SelectOption {
@@ -24,31 +25,43 @@ export interface SelectProps {
   createLabel?: string;
   createPlaceholder?: string;
   disabled?: boolean;
+  /**
+   * Autocompletar (P-019): un campo arriba de la lista filtra las opciones sin acentos ni mayúsculas
+   * (`${testID}-search`); si lo escrito no coincide con ninguna y hay onCreate, se ofrece agregarlo
+   * tal cual (`${testID}-add`).
+   */
+  searchable?: boolean;
+  searchPlaceholder?: string;
   /** Base de los testID: `${testID}` (disparador), `${testID}-option-<id>`, `${testID}-new`, `-new-name`, `-new-save`. */
   testID: string;
 }
 
 /** Selector: botón que abre una lista (Sheet) con las opciones y "+ Nuevo" dentro de la lista. */
-export function Select({ label, value, options, onChange, noneLabel, placeholder = 'Elegir…', onCreate, createLabel = '+ Nuevo', createPlaceholder = 'Nombre', disabled, testID }: SelectProps) {
+export function Select({ label, value, options, onChange, noneLabel, placeholder = 'Elegir…', onCreate, createLabel = '+ Nuevo', createPlaceholder = 'Nombre', disabled, searchable, searchPlaceholder = 'Buscar…', testID }: SelectProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState('');
+  const needle = searchable ? normalizeText(query) : '';
+  const shown = needle ? options.filter((o) => normalizeText(o.name).includes(needle)) : options;
+  const exact = needle !== '' && options.some((o) => normalizeText(o.name) === needle);
   const current = options.find((o) => o.id === value);
   const display = current?.name ?? (value === null && noneLabel ? noneLabel : placeholder);
 
   function close() {
     setOpen(false);
     setDraft(null);
+    setQuery('');
   }
   function pick(id: string | null) {
     onChange(id);
     close();
   }
-  async function create() {
-    if (!onCreate || draft === null || busy) return;
+  async function create(nameToCreate: string | null = draft) {
+    if (!onCreate || nameToCreate === null || nameToCreate.trim() === '' || busy) return;
     setBusy(true);
     try {
-      const id = await onCreate(draft);
+      const id = await onCreate(nameToCreate.trim());
       if (id) pick(id);
     } finally {
       setBusy(false); // aunque onCreate lance, "Guardar" vuelve a habilitarse (claude-review PR 12)
@@ -77,12 +90,34 @@ export function Select({ label, value, options, onChange, noneLabel, placeholder
 
       <Sheet visible={open} onClose={close} title={label} testID={`${testID}-list`} scroll>
         <View style={styles.list}>
-          {noneLabel ? <Option label={noneLabel} selected={value === null} onPress={() => pick(null)} testID={`${testID}-option-none`} /> : null}
-          {options.map((o) => (
+          {searchable ? (
+            <TextInput
+              style={styles.search}
+              placeholder={searchPlaceholder}
+              placeholderTextColor={colors.textSecondary}
+              value={query}
+              onChangeText={setQuery}
+              maxLength={120}
+              autoCapitalize="none"
+              autoCorrect={false}
+              accessibilityLabel={searchPlaceholder}
+              testID={`${testID}-search`}
+            />
+          ) : null}
+          {noneLabel && !needle ? <Option label={noneLabel} selected={value === null} onPress={() => pick(null)} testID={`${testID}-option-none`} /> : null}
+          {shown.map((o) => (
             <Option key={o.id} label={o.name} selected={o.id === value} onPress={() => pick(o.id)} testID={`${testID}-option-${o.id}`} />
           ))}
           {options.length === 0 && !noneLabel ? <Text style={styles.empty}>Ninguno todavía.</Text> : null}
-          {onCreate ? (
+          {needle && shown.length === 0 ? <Text style={styles.empty}>Ninguno coincide.</Text> : null}
+          {onCreate && needle && !exact ? (
+            <Pressable onPress={() => void create(query)} disabled={busy} accessibilityRole="button" accessibilityLabel={`Agregar ${query.trim()}`} testID={`${testID}-add`} style={({ pressed }) => [styles.option, styles.create, pressed && styles.pressed]}>
+              <Plus size={16} color={colors.ceruleanHover} strokeWidth={2} />
+              <Text style={styles.createText} numberOfLines={1}>
+                {busy ? 'Guardando…' : `Agregar «${query.trim()}»`}
+              </Text>
+            </Pressable>
+          ) : onCreate && !needle ? (
             draft === null ? (
               <Pressable onPress={() => setDraft('')} accessibilityRole="button" accessibilityLabel={createLabel} testID={`${testID}-new`} style={({ pressed }) => [styles.option, styles.create, pressed && styles.pressed]}>
                 <Plus size={16} color={colors.ceruleanHover} strokeWidth={2} />
@@ -138,6 +173,7 @@ const styles = StyleSheet.create({
   option: { minHeight: 44, borderRadius: radius.sm, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   optionText: { fontFamily: fonts.text, fontSize: 15, color: colors.text, flexShrink: 1 },
   optionTextSelected: { fontFamily: fonts.textSemiBold },
+  search: { height: 44, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, marginBottom: 6, fontFamily: fonts.text, fontSize: 15, color: colors.text, backgroundColor: colors.surface },
   empty: { fontFamily: fonts.text, fontSize: 13, color: colors.textSecondary, paddingHorizontal: 12, paddingVertical: 8 },
   create: { justifyContent: 'flex-start', borderTopWidth: 1, borderTopColor: colors.divider, borderRadius: 0, marginTop: 4, paddingTop: 4 },
   createText: { fontFamily: fonts.textSemiBold, fontSize: 14, color: colors.ceruleanHover },

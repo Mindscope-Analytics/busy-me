@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { Plus } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { ClientFields } from '@/components/ClientFields';
 import { TimeRangeFields } from '@/components/TimeRangeFields';
 import { AreaChip, Button, Card, DatePicker, FieldLabel, IconButton, Input, SegmentedControl, Select, SettingRow, SheetFrame, Switch, TimePicker } from '@/components/ui';
 import { useBoard } from '@/hooks/useBoard';
@@ -44,6 +45,9 @@ export default function NewTaskScreen() {
   const [areaId, setAreaId] = useState<string | null>(catalogs.areas[0]?.id ?? null);
   const [requesterId, setRequesterId] = useState<string | null>(null);
   const [workTypeId, setWorkTypeId] = useState<string | null>(null);
+  // Campos comerciales (P-019): solo si el área los usa. El cliente es del usuario, no del área.
+  const [clientId, setClientId] = useState<string | null>(null);
+  const [opportunity, setOpportunity] = useState('');
   const [due, setDue] = useState<string | null>(null);
   const [priority, setPriority] = useState<Priority>(2);
   const [startNow, setStartNow] = useState(false);
@@ -106,6 +110,7 @@ export default function NewTaskScreen() {
   }
   const createRequester = async (name: string) => (areaId ? (await run(() => q.createRequester(areaId, name)))?.id ?? null : null);
   const createWorkType = async (name: string) => (areaId ? (await run(() => q.createWorkType(areaId, name)))?.id ?? null : null);
+  const createClient = async (name: string) => (await run(() => q.createClient(name)))?.id ?? null;
 
   async function save() {
     if (!areaId) return setError('Elige o crea un área.');
@@ -118,6 +123,8 @@ export default function NewTaskScreen() {
       due_date: due,
       priority,
       notes: null,
+      client_id: area?.uses_commercial_fields ? clientId : null,
+      opportunity: area?.uses_commercial_fields ? opportunity : null,
     };
     if (mode === 'done') {
       const problem = validatePastWork(entries, leaveOpen ? null : completedShown, new Date());
@@ -220,6 +227,16 @@ export default function NewTaskScreen() {
             <Select label="Solicitante" value={requesterId} options={requesters} onChange={setRequesterId} noneLabel="Nadie" onCreate={createRequester} createPlaceholder="Nombre del solicitante" testID="requester" />
             {area?.track_by_type ? <Select label="Tipo de trabajo" value={workTypeId} options={workTypes} onChange={setWorkTypeId} noneLabel="Sin tipo" onCreate={createWorkType} createPlaceholder="Nombre del tipo" testID="work-type" /> : null}
           </View>
+        ) : null}
+
+        {area?.uses_commercial_fields ? (
+          <>
+            <ClientFields clients={catalogs.clients} clientId={clientId} onChange={setClientId} onCreate={createClient} onTypeChange={(id, t) => void run(() => q.updateClient(id, { client_type: t }))} />
+            <View style={styles.field}>
+              <FieldLabel>Salesforce</FieldLabel>
+              <Input testID="opportunity" placeholder="Nombre de la oportunidad (opcional)" value={opportunity} onChangeText={setOpportunity} maxLength={200} accessibilityLabel="Salesforce: nombre de la oportunidad" />
+            </View>
+          </>
         ) : null}
 
         {mode === 'done' ? (

@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { ChevronLeft } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { ClientFields } from '@/components/ClientFields';
 import { ScreenShell } from '@/components/ScreenShell';
 import { TimeRangeFields } from '@/components/TimeRangeFields';
 import { AreaChip, Button, Card, DatePicker, Empty, FieldLabel, IconButton, Input, SectionHeader, SegmentedControl, Select, TimePicker } from '@/components/ui';
@@ -114,6 +115,25 @@ export default function TaskDetailScreen() {
           <Select label="Solicitante" value={task.requester_id} options={requesters} onChange={(v) => void run(() => q.updateTask(task.id, { requester_id: v }))} noneLabel="Nadie" testID="requester" />
           {area?.track_by_type ? <Select label="Tipo de trabajo" value={task.work_type_id} options={workTypes} onChange={(v) => void run(() => q.updateTask(task.id, { work_type_id: v }))} noneLabel="Sin tipo" testID="work-type" /> : null}
         </View>
+        {area?.uses_commercial_fields ? (
+          <>
+            <ClientFields
+              clients={catalogs.clients}
+              clientId={task.client_id ?? null}
+              onChange={(v) => void run(() => q.updateTask(task.id, { client_id: v }))}
+              onCreate={async (name) => {
+                // El alta refresca el catálogo; el selector asigna después el id creado con onChange.
+                let created: string | null = null;
+                await run(async () => {
+                  created = (await q.createClient(name)).id;
+                });
+                return created;
+              }}
+              onTypeChange={(clientId, t) => void run(() => q.updateClient(clientId, { client_type: t }))}
+            />
+            <Field label="Salesforce" value={task.opportunity ?? ''} placeholder="Nombre de la oportunidad (opcional)" onSave={(v) => run(() => q.updateTask(task.id, { opportunity: v }))} testID="detail-opportunity" />
+          </>
+        ) : null}
       </Card>
 
       <View style={styles.section}>
@@ -193,7 +213,7 @@ export default function TaskDetailScreen() {
 }
 
 /** Campo de texto con guardado al salir / Enter. */
-function Field({ label, value, onSave, multiline, testID }: { label: string; value: string; onSave: (v: string) => Promise<boolean>; multiline?: boolean; testID?: string }) {
+function Field({ label, value, onSave, multiline, placeholder, testID }: { label: string; value: string; onSave: (v: string) => Promise<boolean>; multiline?: boolean; placeholder?: string; testID?: string }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
   // Enter dispara onSubmitEditing y luego onBlur en el mismo render: se guarda una sola vez.
@@ -209,7 +229,7 @@ function Field({ label, value, onSave, multiline, testID }: { label: string; val
   return (
     <View style={styles.field}>
       <FieldLabel>{label}</FieldLabel>
-      <Input value={draft} onChangeText={setDraft} multiline={multiline} onBlur={save} onSubmitEditing={save} blurOnSubmit={!multiline} accessibilityLabel={label} testID={testID} />
+      <Input value={draft} onChangeText={setDraft} multiline={multiline} placeholder={placeholder} onBlur={save} onSubmitEditing={save} blurOnSubmit={!multiline} accessibilityLabel={label} testID={testID} />
     </View>
   );
 }
