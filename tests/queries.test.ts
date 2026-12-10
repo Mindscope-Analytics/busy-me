@@ -92,6 +92,35 @@ describe('createTask', () => {
   });
 });
 
+describe('createStartedTask ("Empezó antes", P-019)', () => {
+  it('una sola RPC con el inicio y los campos de la tarea; nunca insert directo', async () => {
+    mock.push({ data: { id: TASK } });
+    const r = await q.createStartedTask({ ...baseTask, title: '  Tarea en curso  ', priority: 1 }, '2026-01-20T16:00:00.000Z');
+    expect(r).toEqual({ id: TASK });
+    expect(mock.calls).toHaveLength(1);
+    expect(mock.calls[0].rpc).toBe('create_started_task');
+    expect(mock.calls[0].args).toEqual({
+      p_title: 'Tarea en curso',
+      p_area_id: AREA,
+      p_started_at: '2026-01-20T16:00:00.000Z',
+      p_requester_id: null,
+      p_work_type_id: null,
+      p_project_id: null,
+      p_priority: 1,
+      p_notes: null,
+      p_due_date: null,
+    });
+  });
+  it('rechaza un inicio que no es ISO o un título vacío sin llamar a la base', async () => {
+    await expect(q.createStartedTask(baseTask, '2026-01-20 10:00')).rejects.toThrow();
+    await expect(q.createStartedTask({ ...baseTask, title: ' ' }, '2026-01-20T16:00:00.000Z')).rejects.toThrow();
+    expect(mock.calls).toHaveLength(0);
+  });
+  it('traduce el rechazo de la base por inicio en el futuro', () => {
+    expect(q.errorMessage(new Error('started_at: cannot be in the future'))).toBe('Las fechas no pueden estar en el futuro.');
+  });
+});
+
 describe('createDefaultAreas', () => {
   it('no inserta si ya hay áreas', async () => {
     mock.push({ data: [{ id: AREA }] });

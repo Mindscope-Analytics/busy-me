@@ -7,7 +7,8 @@ import { AreaChip, Button, Card, DatePicker, FieldLabel, IconButton, Input, Segm
 import { useBoard } from '@/hooks/useBoard';
 import { useNow } from '@/hooks/useNow';
 import { confirmAsync } from '@/lib/confirm';
-import { defaultEntry, entrySeconds, entryToIso, lastEndMoment, longEntryQuestion, momentToDate, nextEntry, totalSeconds, validatePastWork, type DraftEntry, type DraftMoment } from '@/lib/pastWork';
+import { needsParallelConfirm } from '@/lib/board';
+import { defaultEntry, defaultStartMoment, earlierStartSeconds, entrySeconds, entryToIso, lastEndMoment, LONG_ENTRY_SECONDS, longEntryQuestion, longStartQuestion, momentToDate, nextEntry, totalSeconds, validateEarlierStart, validatePastWork, type DraftEntry, type DraftMoment } from '@/lib/pastWork';
 import * as q from '@/lib/queries';
 import { addDays, formatHm, nextFriday, toBusinessDate } from '@/lib/time';
 import type { Priority } from '@/lib/types';
@@ -26,14 +27,15 @@ const MODES = [
 
 /**
  * Alta de tarea en una hoja (inferior en celular, diálogo en escritorio). "Por hacer": nace en
- * "Por iniciar"; con el interruptor pasa a Pendientes sin cronómetro (P-010). "Ya la hice"
+ * "Por iniciar"; con el interruptor pasa a Pendientes sin cronómetro (P-010); con "Empezó antes"
+ * (P-019) nace Activa con el cronómetro corriendo desde la fecha y hora indicadas. "Ya la hice"
  * (P-013): uno o más tramos pasados y fecha de término; queda en Completadas vía
  * register_past_task, o con "Sigue abierta" (P-017) en Pendientes con su tiempo acumulado.
  * Un tramo de más de 12 h pide confirmación. Fechas y horas con pickers, siempre en
  * America/Mexico_City.
  */
 export default function NewTaskScreen() {
-  const { catalogs, refresh, setNotice } = useBoard();
+  const { tasks, catalogs, refresh, setNotice } = useBoard();
   const now = useNow(60_000);
   const today = toBusinessDate(now);
 
@@ -46,6 +48,11 @@ export default function NewTaskScreen() {
   const [priority, setPriority] = useState<Priority>(2);
   const [startNow, setStartNow] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  // "Empezó antes": el inicio propuesto sigue a "ahora" (redondeado a 5 min hacia abajo) hasta que se edita.
+  const [startedEarlier, setStartedEarlier] = useState(false);
+  const [earlier, setEarlier] = useState<DraftMoment | null>(null);
+  const earlierShown = earlier ?? defaultStartMoment(now);
+  const earlierSeconds = earlierStartSeconds(earlierShown, now);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [newArea, setNewArea] = useState<{ name: string; color: string; track: boolean } | null>(null);
@@ -123,6 +130,23 @@ export default function NewTaskScreen() {
       if (created) router.back();
       return;
     }
+    if (startedEarlier) {
+      // Título y demás campos antes de preguntar nada: una confirmación seguida de "Escribe un título" confunde.
+      const parsed = q.newTaskSchema.safeParse(base);
+      if (!parsed.success) return setError(q.errorMessage(parsed.error));
+      const at = new Date();
+      const problem = validateEarlierStart(earlierShown, at);
+      if (problem) return setError(problem);
+      const question = longStartQuestion(earlierShown, at);
+      if (question && !(await confirmAsync('Empezó hace más de 12 h', question, 'Sí, guardar'))) return;
+      const activeTotal = tasks.filter((t) => t.status === 'started' && t.is_active).length;
+      if (needsParallelConfirm(activeTotal) && !(await confirmAsync('Varias tareas a la vez', `Ya tienes ${activeTotal} activas. ¿Activar también esta? El tiempo se repartirá entre todas.`, 'Activar'))) return;
+      const startedAt = momentToDate(earlierShown)?.toISOString();
+      if (!startedAt) return setError('Revisa la fecha y la hora de inicio.');
+      const created = await run(() => q.createStartedTask(base, startedAt));
+      if (created) router.back();
+      return;
+    }
     const created = await run(() => q.createTask(base, startNow));
     if (created) {
       if (created.startError) setNotice(created.startError);
@@ -138,7 +162,7 @@ export default function NewTaskScreen() {
   const dueIsQuick = quick.some((d) => d.value === due);
   const toggleDue = (v: string) => setDue((cur) => (cur === v ? null : v));
   const total = totalSeconds(entries);
-  const saveLabel = busy ? 'Guardando…' : mode === 'done' ? (leaveOpen ? 'Guardar y dejar abierta' : 'Guardar en Completadas') : startNow ? 'Guardar e iniciar' : 'Guardar en Por iniciar';
+  const saveLabel = busy ? 'Guardando…' : mode === 'done' ? (leaveOpen ? 'Guardar y dejar abierta' : 'Guardar en Completadas') : startedEarlier ? 'Guardar y activar' : startNow ? 'Guardar e iniciar' : 'Guardar en Por iniciar';
 
   return (
     <View style={styles.backdrop}>
@@ -249,7 +273,25 @@ export default function NewTaskScreen() {
           <SegmentedControl options={PRIORITIES} value={priority} onChange={setPriority} label="Prioridad" testID="priority" />
         </View>
 
-        {mode === 'todo' ? <SettingRow title="Iniciar al guardar" description="Pasa a Pendientes. No arranca el cronómetro." nativeID="start-now-label" control={<Switch value={startNow} onValueChange={setStartNow} label="Iniciar al guardar" testID="start-now" />} /> : null}
+        {mode === 'todo' && !startedEarlier ? <SettingRow title="Iniciar al guardar" description="Pasa a Pendientes. No arranca el cronómetro." nativeID="start-now-label" control={<Switch value={startNow} onValueChange={setStartNow} label="Iniciar al guardar" testID="start-now" />} /> : null}
+        {mode === 'todo' ? <SettingRow title="Empezó antes" description="Nace Activa, con el cronómetro corriendo desde la hora que indiques." nativeID="started-earlier-label" control={<Switch value={startedEarlier} onValueChange={setStartedEarlier} label="Empezó antes" testID="started-earlier" />} /> : null}
+        {mode === 'todo' && startedEarlier ? (
+          <View style={styles.field} testID="earlier-start">
+            <FieldLabel>Empezó el</FieldLabel>
+            <View style={styles.wrapEnd}>
+              <DatePicker label="Fecha de inicio" value={earlierShown.date} onChange={(d) => setEarlier({ ...earlierShown, date: d ?? earlierShown.date })} max={today} today={today} variant="field" testID="earlier-date" />
+              <TimePicker label="Hora de inicio" value={earlierShown.time} onChange={(t) => setEarlier({ ...earlierShown, time: t })} testID="earlier-time" />
+            </View>
+            <Text style={styles.total} testID="earlier-elapsed">
+              {validateEarlierStart(earlierShown, now) ? 'El inicio no puede estar en el futuro' : `Lleva ${formatHm(earlierSeconds)}`}
+            </Text>
+            {earlierSeconds > LONG_ENTRY_SECONDS ? (
+              <Text style={styles.warn} accessibilityRole="alert" testID="earlier-long">
+                Empezó hace más de 12 h: revisa la fecha de inicio.
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
       </SheetFrame>
     </View>
   );
@@ -259,6 +301,7 @@ const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(15,27,45,0.55)' },
   field: { gap: 6 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+  wrapEnd: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'flex-end' },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   twoCols: { flexDirection: 'row', gap: 10 },
   inline: { gap: 10, marginTop: 4 },
@@ -273,5 +316,6 @@ const styles = StyleSheet.create({
   dateChipTextSelected: { color: colors.onNavy, fontFamily: fonts.textMedium },
   total: { fontFamily: fonts.mono, fontSize: 13, color: colors.text },
   footer: { gap: 8 },
+  warn: { fontFamily: fonts.textMedium, fontSize: 13, color: colors.overdue },
   error: { fontFamily: fonts.text, fontSize: 13, color: colors.overdue },
 });

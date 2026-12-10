@@ -1,5 +1,5 @@
 /** P-013: validaciones del formulario "Ya la hice" (espejo de register_past_task) y borradores. */
-import { defaultTimerEnd, TIMER_END_ERRORS, validateTimerEnd, defaultEntry, entryFromIso, entryToIso, entrySeconds, isLongEntry, lastEndMoment, LONG_ENTRY_SECONDS, longEntryQuestion, nextEntry, PAST_WORK_ERRORS, totalSeconds, validatePastWork, validateTaskTimes, withStartDate, type DraftEntry } from '../lib/pastWork';
+import { defaultStartMoment, EARLIER_START_ERRORS, earlierStartSeconds, longStartQuestion, validateEarlierStart, defaultTimerEnd, TIMER_END_ERRORS, validateTimerEnd, defaultEntry, entryFromIso, entryToIso, entrySeconds, isLongEntry, lastEndMoment, LONG_ENTRY_SECONDS, longEntryQuestion, nextEntry, PAST_WORK_ERRORS, totalSeconds, validatePastWork, validateTaskTimes, withStartDate, type DraftEntry } from '../lib/pastWork';
 
 // 2026-01-20 12:00 CDMX (UTC-6) = 18:00Z
 const now = new Date('2026-01-20T18:00:00Z');
@@ -116,5 +116,31 @@ describe('corregir el fin de un cronómetro olvidado (P-018)', () => {
     expect(validateTimerEnd(start, { date: '2026-01-18', time: '18:00' }, now)).toBe(TIMER_END_ERRORS.beforeStart);
     expect(validateTimerEnd(start, { date: '2026-01-20', time: '12:01' }, now)).toBe(TIMER_END_ERRORS.future);
     expect(validateTimerEnd(start, { date: '2026-01-20', time: '25:00' }, now)).toBe(TIMER_END_ERRORS.invalid);
+  });
+});
+
+describe('"Empezó antes": inicio de una tarea que ya está en curso (P-019)', () => {
+  it('defaultStartMoment: hoy, hora actual redondeada a 5 min hacia abajo (hora de negocio)', () => {
+    expect(defaultStartMoment(new Date('2026-01-20T18:07:40Z'))).toEqual({ date: '2026-01-20', time: '12:05' });
+    expect(defaultStartMoment(new Date('2026-01-20T18:00:00Z'))).toEqual({ date: '2026-01-20', time: '12:00' });
+    // 00:03 CDMX del 21 = 06:03Z: la fecha es la de negocio, no la UTC.
+    expect(defaultStartMoment(new Date('2026-01-21T06:03:00Z'))).toEqual({ date: '2026-01-21', time: '00:00' });
+  });
+  it('validateEarlierStart: pasado y ahora pasan; futuro y formato inválido no', () => {
+    expect(validateEarlierStart({ date: '2026-01-20', time: '10:00' }, now)).toBeNull();
+    expect(validateEarlierStart({ date: '2026-01-20', time: '12:00' }, now)).toBeNull();
+    expect(validateEarlierStart({ date: '2026-01-20', time: '12:05' }, now)).toBe(EARLIER_START_ERRORS.future);
+    expect(validateEarlierStart({ date: '2026-01-21', time: '09:00' }, now)).toBe(EARLIER_START_ERRORS.future);
+    expect(validateEarlierStart({ date: '2026-01-20', time: '25:00' }, now)).toBe(EARLIER_START_ERRORS.invalid);
+  });
+  it('earlierStartSeconds: tiempo transcurrido, nunca negativo', () => {
+    expect(earlierStartSeconds({ date: '2026-01-20', time: '10:00' }, now)).toBe(2 * 3600);
+    expect(earlierStartSeconds({ date: '2026-01-19', time: '22:30' }, now)).toBe(13 * 3600 + 1800);
+    expect(earlierStartSeconds({ date: '2026-01-20', time: '13:00' }, now)).toBe(0);
+  });
+  it('longStartQuestion: pregunta solo si empezó hace más de 12 h', () => {
+    expect(longStartQuestion({ date: '2026-01-20', time: '10:00' }, now)).toBeNull();
+    expect(longStartQuestion({ date: '2026-01-20', time: '00:00' }, now)).toBeNull(); // 12 h justas
+    expect(longStartQuestion({ date: '2026-01-19', time: '22:30' }, now)).toBe('El cronómetro arrancará con 13h 30m. ¿Es correcto?');
   });
 });
