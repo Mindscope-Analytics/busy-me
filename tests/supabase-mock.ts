@@ -25,7 +25,7 @@ export function createSupabaseMock(responses: MockResponse[] = []) {
     const b: Record<string, unknown> = {
       then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) => Promise.resolve().then(next).then(resolve, reject),
     };
-    for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'is', 'gte', 'lte', 'order', 'limit', 'range', 'single']) {
+    for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'is', 'gt', 'lt', 'gte', 'lte', 'order', 'limit', 'range', 'single']) {
       b[m] = (...args: unknown[]) => {
         call.chain.push({ method: m, args });
         return b;

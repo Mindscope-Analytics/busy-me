@@ -5,7 +5,7 @@ import { ScreenShell } from '@/components/ScreenShell';
 import { AreaChip, Button, Card, Empty, FieldLabel, IconButton, Input, SectionHeader, SegmentedControl, Select, SettingRow, Switch } from '@/components/ui';
 import { useAuth } from '@/hooks/useAuth';
 import { useBoard } from '@/hooks/useBoard';
-import { STALE_TIMER_HOUR_OPTIONS } from '@/lib/board';
+import { STALE_TIMER_HOUR_OPTIONS, type OverlapMode } from '@/lib/board';
 import { CLIENT_TYPE_LABELS, CLIENT_TYPES } from '@/lib/clients';
 import { confirmAsync } from '@/lib/confirm';
 import { MONTHS_ES } from '@/lib/calendar';
@@ -16,6 +16,10 @@ import { AREA_PALETTE, colors, fonts, type } from '@/theme/tokens';
 
 const MONTH_OPTIONS = MONTHS_ES.map((name, i) => ({ id: String(i + 1), name }));
 const staleOption = (h: number) => ({ id: String(h), name: `${h} horas` });
+const OVERLAP_OPTIONS: { value: OverlapMode; label: string }[] = [
+  { value: 'split', label: 'Repartir el tiempo' },
+  { value: 'full', label: 'Contar completo' },
+];
 const CLIENT_TYPE_OPTIONS = CLIENT_TYPES.map((t) => ({ value: t as ClientType | '', label: CLIENT_TYPE_LABELS[t] }));
 
 /** Ajustes: CRUD de áreas (nombre, color, track_by_type, campos comerciales), solicitantes y tipos por área; catálogo de clientes con su tipo (P-019); mes de inicio del año fiscal (P-017); umbral del aviso de cronómetro olvidado (P-018). */
@@ -80,6 +84,16 @@ export default function SettingsScreen() {
         <Card padding={14} style={styles.editor}>
           <Select label="Mes en que empieza el año fiscal" value={String(settings.fiscalStartMonth)} options={MONTH_OPTIONS} onChange={(id) => id && void act(() => q.updateFiscalStartMonth(Number(id)))} testID="fiscal-start-month" />
           <Text style={type.caption}>Define los trimestres de «Q actual» en Completadas. Con octubre, Q1 va de octubre a diciembre y el año fiscal toma el nombre del año en que termina.</Text>
+          <View style={styles.field}>
+            <FieldLabel>Al traslapar tareas</FieldLabel>
+            <SegmentedControl options={OVERLAP_OPTIONS} value={settings.overlapMode} onChange={(m) => m !== settings.overlapMode && void act(() => q.updateOverlapMode(m))} label="Al traslapar tareas" testID="overlap-mode" />
+          </View>
+          <Text style={type.caption} testID="overlap-mode-help">
+            {settings.overlapMode === 'full'
+              ? 'Cada tarea cuenta su tiempo completo aunque corra a la vez que otra: un día puede sumar más horas que las del reloj.'
+              : 'Cuando dos tareas corren a la vez, el tiempo se reparte entre ellas: dos tareas juntas durante una hora cuentan 30 min cada una.'}{' '}
+            Aplica a todo el reporte, también a periodos pasados.
+          </Text>
         </Card>
       </View>
 

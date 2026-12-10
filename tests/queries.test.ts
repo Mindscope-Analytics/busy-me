@@ -322,3 +322,93 @@ describe('insertDurationEntries ("Agregar días", P-019)', () => {
     expect(mock.calls).toHaveLength(0);
   });
 });
+
+describe('saveTaskEdit (modo edición, P-020)', () => {
+  const E1 = '77777777-7777-4777-8777-777777777771';
+  const edit: q.TaskEdit = {
+    title: '  Tarea corregida  ',
+    area_id: AREA,
+    requester_id: null,
+    work_type_id: null,
+    priority: 1,
+    notes: '',
+    due_date: null,
+    client_id: null,
+    opportunity: '  ',
+    entries: [
+      { id: E1, started_at: '2026-01-20T14:00:00.000Z', ended_at: '2026-01-20T22:00:00.000Z', note: ' corregido ' },
+      { started_at: '2026-01-21T15:00:00.000Z', ended_at: '2026-01-21T16:00:00.000Z', note: null, duration_only: true },
+    ],
+    deleted: [],
+  };
+  it('una sola RPC con datos, tramos y bajas; recorta textos y manda null en los vacíos', async () => {
+    mock.calls.length = 0;
+    mock.push({ data: { id: TASK } });
+    await q.saveTaskEdit(TASK, { ...edit, deleted: [E1.replace(/1$/, '2')] });
+    expect(mock.calls).toHaveLength(1);
+    expect(mock.calls[0].rpc).toBe('save_task_edit');
+    expect(mock.calls[0].args).toEqual({
+      p_task_id: TASK,
+      p_title: 'Tarea corregida',
+      p_area_id: AREA,
+      p_requester_id: null,
+      p_work_type_id: null,
+      p_priority: 1,
+      p_notes: null,
+      p_due_date: null,
+      p_client_id: null,
+      p_opportunity: null,
+      p_entries: [
+        { id: E1, started_at: '2026-01-20T14:00:00.000Z', ended_at: '2026-01-20T22:00:00.000Z', note: 'corregido' },
+        { started_at: '2026-01-21T15:00:00.000Z', ended_at: '2026-01-21T16:00:00.000Z', note: null, duration_only: true },
+      ],
+      p_deleted_entry_ids: ['77777777-7777-4777-8777-777777777772'],
+    });
+  });
+  it('rechaza sin tocar la base: título vacío, fin antes del inicio, id inválido y corregir un tramo duración', async () => {
+    mock.calls.length = 0;
+    await expect(q.saveTaskEdit(TASK, { ...edit, title: '   ' })).rejects.toThrow();
+    await expect(q.saveTaskEdit(TASK, { ...edit, entries: [{ started_at: '2026-01-20T16:00:00.000Z', ended_at: '2026-01-20T15:00:00.000Z', note: null }] })).rejects.toThrow();
+    await expect(q.saveTaskEdit('x', edit)).rejects.toThrow();
+    await expect(q.saveTaskEdit(TASK, { ...edit, deleted: ['no-es-uuid'] })).rejects.toThrow();
+    await expect(q.saveTaskEdit(TASK, { ...edit, entries: [{ id: E1, started_at: '2026-01-21T15:00:00.000Z', ended_at: '2026-01-21T16:00:00.000Z', note: null, duration_only: true }] })).rejects.toThrow();
+    expect(mock.calls).toHaveLength(0);
+  });
+  it('traduce los errores de la RPC', () => {
+    expect(q.errorMessage(new Error('entries: entry not found or still open'))).toBe('Un tramo cambió mientras editabas. Cancela y vuelve a abrir la tarea.');
+    expect(q.errorMessage(new Error('entries: overlap'))).toBe('Hay tramos que se traslapan.');
+    expect(q.errorMessage(new Error('task not found'))).toBe('La tarea ya no existe.');
+  });
+});
+
+describe('fetchOverlappingEntries y modo de traslape (P-020)', () => {
+  it('pide los tramos con horas de OTRAS tareas: cerrados que terminan después del inicio y abiertos', async () => {
+    mock.calls.length = 0;
+    mock.push({ data: [{ task_id: 'otra', started_at: '2026-01-20T15:00:00.000Z', ended_at: '2026-01-20T16:00:00.000Z' }] });
+    mock.push({ data: [{ task_id: 'abierta', started_at: '2026-01-20T15:30:00.000Z', ended_at: null }] });
+    const rows = await q.fetchOverlappingEntries(TASK, '2026-01-20T14:00:00.000Z', '2026-01-20T22:00:00.000Z');
+    expect(rows.map((r) => r.task_id)).toEqual(['otra', 'abierta']);
+    expect(mock.calls).toHaveLength(2);
+    for (const c of mock.calls) {
+      expect(c.table).toBe('time_entries');
+      expect(c.chain).toEqual(expect.arrayContaining([
+        { method: 'neq', args: ['task_id', TASK] },
+        { method: 'eq', args: ['duration_only', false] },
+        { method: 'lt', args: ['started_at', '2026-01-20T22:00:00.000Z'] },
+      ]));
+    }
+    expect(mock.calls[0].chain).toContainEqual({ method: 'gt', args: ['ended_at', '2026-01-20T14:00:00.000Z'] });
+    expect(mock.calls[1].chain).toContainEqual({ method: 'is', args: ['ended_at', null] });
+  });
+  it('rechaza fechas o id inválidos sin consultar', async () => {
+    mock.calls.length = 0;
+    await expect(q.fetchOverlappingEntries('x', '2026-01-20T14:00:00.000Z', '2026-01-20T22:00:00.000Z')).rejects.toThrow();
+    await expect(q.fetchOverlappingEntries(TASK, 'ayer', '2026-01-20T22:00:00.000Z')).rejects.toThrow();
+    expect(mock.calls).toHaveLength(0);
+  });
+  it('updateOverlapMode solo acepta split o full', async () => {
+    mock.calls.length = 0;
+    await expect(q.updateOverlapMode('otro' as 'full')).rejects.toThrow();
+    expect(mock.calls).toHaveLength(0);
+  });
+});

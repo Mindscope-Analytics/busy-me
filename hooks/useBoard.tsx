@@ -23,6 +23,9 @@ interface BoardContextValue {
   /** Aviso no bloqueante (p. ej. "se guardó pero no se pudo iniciar"); null lo limpia. */
   notice: string | null;
   setNotice: (msg: string | null) => void;
+  /** Confirmación breve ("Guardado") que se borra sola; la dibuja ToastHost sobre cualquier pantalla. */
+  toast: string | null;
+  showToast: (msg: string) => void;
   areaFilter: string | null;
   setAreaFilter: (id: string | null) => void;
   refresh: () => Promise<void>;
@@ -31,6 +34,8 @@ interface BoardContextValue {
 
 const empty: q.Catalogs = { areas: [], requesters: [], workTypes: [], projects: [], clients: [] };
 const emptyToday = { rows: [] as TodayRow[], fetchedAt: new Date(0) };
+/** Tiempo en pantalla de una confirmación breve. */
+export const TOAST_MS = 3000;
 const BoardContext = createContext<BoardContextValue | undefined>(undefined);
 
 export function BoardProvider({ children }: { children: ReactNode }) {
@@ -44,6 +49,19 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [areaFilter, setAreaFilter] = useState<string | null>(null);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showToast = useCallback((msg: string) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast(msg);
+    toastTimer.current = setTimeout(() => setToast(null), TOAST_MS);
+  }, []);
+  useEffect(
+    () => () => {
+      if (toastTimer.current) clearTimeout(toastTimer.current);
+    },
+    []
+  );
 
   const refresh = useCallback(async () => {
     if (!user) return;
@@ -115,8 +133,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo<BoardContextValue>(
-    () => ({ tasks, catalogs, today, settings, loading, error, notice, setNotice, areaFilter, setAreaFilter, refresh, act }),
-    [tasks, catalogs, today, settings, loading, error, notice, areaFilter, refresh, act]
+    () => ({ tasks, catalogs, today, settings, loading, error, notice, setNotice, toast, showToast, areaFilter, setAreaFilter, refresh, act }),
+    [tasks, catalogs, today, settings, loading, error, notice, toast, showToast, areaFilter, refresh, act]
   );
   return <BoardContext.Provider value={value}>{children}</BoardContext.Provider>;
 }

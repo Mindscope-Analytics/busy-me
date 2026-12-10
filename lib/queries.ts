@@ -7,9 +7,10 @@ import { z } from 'zod';
 import { supabase } from '@/lib/supabase';
 import { isValidYmd } from '@/lib/time';
 import { AREA_PALETTE } from '@/theme/tokens';
-import { DEFAULT_STALE_TIMER_HOURS, normalizeStaleHours, type TodayRow } from '@/lib/board';
+import { DEFAULT_OVERLAP_MODE, DEFAULT_STALE_TIMER_HOURS, normalizeOverlapMode, normalizeStaleHours, OVERLAP_MODES, type OverlapMode, type TodayRow } from '@/lib/board';
 import { DEFAULT_FISCAL_START_MONTH, normalizeStartMonth } from '@/lib/fiscal';
 import type { AllocRow } from '@/lib/report';
+import type { OtherEntry } from '@/lib/taskEdit';
 import { CLIENT_TYPES } from '@/lib/clients';
 import type { Area, BoardTask, Client, Project, Requester, TimeAllocated, TimeEntry, WorkType } from '@/lib/types';
 
@@ -101,8 +102,11 @@ export interface UserSettings {
   fiscalStartMonth: number;
   /** Horas con el cronómetro abierto a partir de las cuales la tarjeta activa avisa (1–48; 10 por defecto). */
   staleTimerHours: number;
+  /** Al traslapar tareas: 'split' reparte el tiempo entre ellas (por defecto); 'full' lo cuenta completo en cada una. */
+  overlapMode: OverlapMode;
 }
-export const DEFAULT_SETTINGS: UserSettings = { fiscalStartMonth: DEFAULT_FISCAL_START_MONTH, staleTimerHours: DEFAULT_STALE_TIMER_HOURS };
+export const DEFAULT_SETTINGS: UserSettings = { fiscalStartMonth: DEFAULT_FISCAL_START_MONTH, staleTimerHours: DEFAULT_STALE_TIMER_HOURS, overlapMode: DEFAULT_OVERLAP_MODE };
+const overlapModeSchema = z.enum(OVERLAP_MODES);
 const monthSchema = z.number().int().min(1).max(12);
 const staleHoursSchema = z.number().int().min(1).max(48);
 
@@ -113,8 +117,13 @@ async function sessionUserId(): Promise<string> {
 
 /** Ajustes del perfil propio, filtrado por el id de sesión (un admin lee todas las filas). Sin fila → defaults. */
 export async function fetchSettings(): Promise<UserSettings> {
-  const rows = unwrap(await supabase.from('profiles').select('fiscal_year_start_month,forgotten_timer_hours').eq('id', await sessionUserId()).limit(1)) as { fiscal_year_start_month: number | null; forgotten_timer_hours?: number | null }[];
-  return { fiscalStartMonth: normalizeStartMonth(rows[0]?.fiscal_year_start_month), staleTimerHours: normalizeStaleHours(rows[0]?.forgotten_timer_hours) };
+  const rows = unwrap(await supabase.from('profiles').select('fiscal_year_start_month,forgotten_timer_hours,overlap_mode').eq('id', await sessionUserId()).limit(1)) as { fiscal_year_start_month: number | null; forgotten_timer_hours?: number | null; overlap_mode?: string | null }[];
+  return { fiscalStartMonth: normalizeStartMonth(rows[0]?.fiscal_year_start_month), staleTimerHours: normalizeStaleHours(rows[0]?.forgotten_timer_hours), overlapMode: normalizeOverlapMode(rows[0]?.overlap_mode) };
+}
+
+export async function updateOverlapMode(mode: OverlapMode): Promise<void> {
+  const m = overlapModeSchema.parse(mode);
+  unwrap(await supabase.from('profiles').update({ overlap_mode: m }).eq('id', await sessionUserId()));
 }
 
 export async function updateStaleTimerHours(hours: number): Promise<void> {
@@ -263,6 +272,7 @@ export function errorMessage(e: unknown): string {
   if (e instanceof Error) {
     if (/network|fetch/i.test(e.message)) return 'Sin conexión. Inténtalo de nuevo.';
     if (/cannot be activated|cannot be started|cannot be reopened/.test(e.message)) return 'Esa tarea ya está cerrada.';
+    if (/entry not found or still open/.test(e.message)) return 'Un tramo cambió mientras editabas. Cancela y vuelve a abrir la tarea.';
     if (/not found/.test(e.message)) return 'La tarea ya no existe.';
     if (/clients_user_name_key/.test(e.message)) return 'Ya existe un cliente con ese nombre.';
     if (/tasks_area_id_fkey/.test(e.message)) return 'No se puede borrar el área: tiene tareas asociadas.';
@@ -424,6 +434,67 @@ export const taskTimesSchema = z
 export async function updateTaskTimes(taskId: string, times: z.input<typeof taskTimesSchema>): Promise<void> {
   const t = taskTimesSchema.parse(times);
   unwrap(await supabase.rpc('update_task_times', { p_task_id: uuid.parse(taskId), p_started_at: t.started_at, p_completed_at: t.completed_at }));
+}
+
+// ── Modo edición (P-020): datos + tramos en una sola RPC atómica ─────────────────────────
+const savedEntrySchema = z
+  .object({ id: uuid.optional(), started_at: isoDate, ended_at: isoDate, note: z.string().trim().max(500).nullable(), duration_only: z.literal(true).optional() })
+  .refine((e) => new Date(e.ended_at) > new Date(e.started_at), { message: 'El fin debe ser posterior al inicio.' })
+  .refine((e) => !(e.id && e.duration_only), { message: 'Un tramo de duración no se corrige: se borra y se agrega de nuevo.' });
+
+export const taskEditSchema = z.object({
+  title: newTaskSchema.shape.title,
+  area_id: uuid,
+  requester_id: uuid.nullable(),
+  work_type_id: uuid.nullable(),
+  priority: newTaskSchema.shape.priority,
+  notes: z.string().trim().max(2000).nullable(),
+  due_date: ymdSchema.nullable(),
+  client_id: uuid.nullable(),
+  opportunity: opportunitySchema,
+  /** Tramos cerrados a dar de alta (sin id) o corregir (con id). */
+  entries: z.array(savedEntrySchema).max(200),
+  /** Tramos cerrados a borrar. */
+  deleted: z.array(uuid).max(200),
+});
+export type TaskEdit = z.input<typeof taskEditSchema>;
+
+/**
+ * Guarda la edición completa de una tarea: datos y tramos, todo o nada (save_task_edit valida de
+ * nuevo y deriva inicio y término de los tramos).
+ */
+export async function saveTaskEdit(taskId: string, input: TaskEdit): Promise<void> {
+  const t = taskEditSchema.parse(input);
+  unwrap(
+    await supabase.rpc('save_task_edit', {
+      p_task_id: uuid.parse(taskId),
+      p_title: t.title,
+      p_area_id: t.area_id,
+      p_requester_id: t.requester_id,
+      p_work_type_id: t.work_type_id,
+      p_priority: t.priority,
+      p_notes: t.notes === '' ? null : t.notes,
+      p_due_date: t.due_date,
+      p_client_id: t.client_id,
+      p_opportunity: t.opportunity,
+      p_entries: t.entries,
+      p_deleted_entry_ids: t.deleted,
+    })
+  );
+}
+
+/**
+ * Tramos con horas de OTRAS tareas que coinciden con el intervalo [from, to] (ISO): con ellos el
+ * detalle dice con qué tareas se traslapó esta. Dos consultas parametrizadas: los cerrados que
+ * terminan después de `from` y los abiertos.
+ */
+export async function fetchOverlappingEntries(taskId: string, from: string, to: string): Promise<OtherEntry[]> {
+  const id = uuid.parse(taskId);
+  const f = isoDate.parse(from);
+  const t = isoDate.parse(to);
+  const base = () => supabase.from('time_entries').select('task_id,started_at,ended_at').neq('task_id', id).eq('duration_only', false).lt('started_at', t);
+  const [closed, open] = await Promise.all([base().gt('ended_at', f).limit(500), base().is('ended_at', null)]);
+  return [...(unwrap(closed) as OtherEntry[]), ...(unwrap(open) as OtherEntry[])];
 }
 
 // ── Ajustes: catálogos ───────────────────────────────────────────────────────────────────

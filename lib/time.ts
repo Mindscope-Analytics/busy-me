@@ -109,6 +109,16 @@ export function formatBusinessDateTime(at: Date): string {
   return `${toBusinessDate(at)} ${formatBusinessTime(at)}`;
 }
 
+/**
+ * 'Mar 8 dic 08:00' del instante dado en America/Mexico_City, para leer (no para editar); lleva
+ * el año si no es el de `now`: 'Lun 8 dic 2025 08:00'.
+ */
+export function formatDayTime(at: Date, now: Date = new Date()): string {
+  const ymd = toBusinessDate(at);
+  const year = ymd.slice(0, 4) === toBusinessDate(now).slice(0, 4) ? '' : ` ${ymd.slice(0, 4)}`;
+  return `${formatWeekdayDate(ymd)}${year} ${formatBusinessTime(at)}`;
+}
+
 /** Desfase (minutos) de America/Mexico_City respecto a UTC para un instante dado. */
 function businessOffsetMinutes(at: Date): number {
   const parts = new Intl.DateTimeFormat('en-US', {

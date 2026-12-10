@@ -112,40 +112,55 @@ describe('"Agregar días"', () => {
     expect(mock.rpcCalls.filter((c) => c.fn === 'register_past_task')).toHaveLength(0);
   });
 
-  it('detalle: un tramo "duración" se muestra sin horas; "Agregar días" inserta los tramos marcados en un solo insert', async () => {
+  // P-020: el detalle es de lectura; los días se agregan en modo edición y viajan con Guardar (save_task_edit).
+  it('detalle: un tramo "duración" se muestra sin horas; en edición "Agregar días" los suma al borrador y Guardar los manda en una sola RPC', async () => {
     renderRouter('./app', { initialUrl: `/task/${TEST_TASK_ID}` });
     await waitFor(() => expect(screen.getAllByTestId('time-entry')).toHaveLength(2));
     const [quick, timed] = screen.getAllByTestId('time-entry');
     expect(within(quick).getByTestId('entry-duration-only')).toHaveTextContent('Duración 1h 30m');
     expect(within(quick).getByText(/· sin horas$/)).toBeTruthy();
-    expect(within(quick).queryByTestId('entry-save')).toBeNull();
-    expect(within(quick).getByTestId('entry-delete')).toBeTruthy();
     expect(within(timed).queryByTestId('entry-duration-only')).toBeNull();
-    expect(within(timed).getByTestId('entry-save')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('edit-task'));
+    // En edición el tramo duración solo se puede quitar; el de horas trae sus pickers.
+    expect(screen.getByTestId('edit-entry-0-remove')).toBeTruthy();
+    expect(screen.queryByTestId('edit-entry-0-start')).toBeNull();
+    expect(screen.getByTestId('edit-entry-1-start')).toBeTruthy();
 
     fireEvent.press(screen.getByTestId('add-days'));
     pickDay(d1);
     pickDay(d2);
     setDuration(`quick-day-${d1}-duration`, 3, 15);
     await act(async () => fireEvent.press(screen.getByTestId('quick-days-save')));
-    const inserts = mock.calls.filter((c) => c.table === 'time_entries' && c.methods.includes('insert'));
-    expect(inserts).toHaveLength(1);
-    const rows = (inserts[0].args[inserts[0].methods.indexOf('insert')] as [{ task_id: string; started_at: string; ended_at: string; duration_only: boolean; note: null }[]])[0];
-    expect(rows.map((r) => [r.task_id, clock(r.started_at), clock(r.ended_at), r.duration_only, r.note])).toEqual([
-      [TEST_TASK_ID, `${d1} 09:00`, `${d1} 12:15`, true, null],
-      [TEST_TASK_ID, `${d2} 09:00`, `${d2} 10:00`, true, null],
-    ]);
     await waitFor(() => expect(screen.queryByTestId('quick-days-save')).toBeNull());
+    // Nada se escribe hasta Guardar.
+    expect(mock.calls.filter((c) => c.table === 'time_entries' && c.methods.includes('insert'))).toHaveLength(0);
+    expect(mock.rpcCalls).toHaveLength(0);
+    expect(screen.getByTestId('unsaved')).toBeTruthy();
+
+    await act(async () => fireEvent.press(screen.getByTestId('edit-save')));
+    const saves = mock.rpcCalls.filter((c) => c.fn === 'save_task_edit');
+    expect(saves).toHaveLength(1);
+    const args = saves[0].args as { p_task_id: string; p_entries: { id?: string; started_at: string; ended_at: string; duration_only?: boolean; note: null }[]; p_deleted_entry_ids: string[] };
+    expect(args.p_task_id).toBe(TEST_TASK_ID);
+    expect(args.p_deleted_entry_ids).toEqual([]);
+    expect(args.p_entries.map((r) => [r.id, clock(r.started_at), clock(r.ended_at), r.duration_only, r.note])).toEqual([
+      [undefined, `${d1} 09:00`, `${d1} 12:15`, true, null],
+      [undefined, `${d2} 09:00`, `${d2} 10:00`, true, null],
+    ]);
+    expect(mock.calls.filter((c) => c.table === 'time_entries' && c.methods.includes('insert'))).toHaveLength(0);
   });
 
   it('la hoja valida: una duración de 0 no se guarda', async () => {
     renderRouter('./app', { initialUrl: `/task/${TEST_TASK_ID}` });
     await waitFor(() => expect(screen.getAllByTestId('time-entry')).toHaveLength(2));
+    fireEvent.press(screen.getByTestId('edit-task'));
     fireEvent.press(screen.getByTestId('add-days'));
     pickDay(d1);
     setDuration(`quick-day-${d1}-duration`, 0, 0);
     await act(async () => fireEvent.press(screen.getByTestId('quick-days-save')));
     expect(screen.getByTestId('quick-days-error')).toHaveTextContent('La duración por día va de 5 minutos a 15 horas.');
     expect(mock.calls.filter((c) => c.table === 'time_entries' && c.methods.includes('insert'))).toHaveLength(0);
+    expect(mock.rpcCalls.filter((c) => c.fn === 'save_task_edit')).toHaveLength(0);
   });
 });

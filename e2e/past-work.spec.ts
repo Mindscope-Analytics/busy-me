@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addDays, formatShortDate, toBusinessDate } from '../lib/time';
+import { addDays, formatShortDate, formatWeekdayDate, toBusinessDate } from '../lib/time';
 import { createDefaultAreas, login, pickDate, pickTime } from './helpers';
 
 /**
@@ -47,19 +47,22 @@ test.describe('trabajo pasado', () => {
     await expect(card.getByTestId('period-hours')).toHaveText('3h 30m');
     await expect(card).toContainText(`completada el ${formatShortDate(yesterday)}`);
 
-    // Detalle: dos tramos cerrados y el editor de inicio/término (sin campos de texto AAAA-MM-DD).
+    // Detalle: dos tramos cerrados; inicio y término se leen y salen de los tramos (P-020: ya no
+    // hay un segundo editor de fechas ni campos de texto AAAA-MM-DD).
     await card.getByTestId('open-task').click();
     await expect(page.getByTestId('task-detail')).toBeVisible();
     await expect(page.getByTestId('time-entry')).toHaveCount(2);
-    await expect(page.getByTestId('task-times')).toBeVisible();
-    await expect(page.getByTestId('started-time')).toHaveText('09:00');
-    await expect(page.getByTestId('completed-time')).toHaveText('15:30');
+    await expect(page.getByTestId('task-status')).toContainText(`Inicio ${formatWeekdayDate(yesterday)} 09:00 · Término ${formatWeekdayDate(yesterday)} 15:30`);
+    await expect(page.getByTestId('task-times')).toHaveCount(0);
     await expect(page.getByPlaceholder(/AAAA-MM-DD/)).toHaveCount(0);
-    // Corregir el término a las 16:00 por RPC.
-    await pickTime(page, 'completed-time', 16, 0);
-    await page.getByTestId('save-times').click();
-    await expect(page.getByTestId('save-times')).toHaveCount(0);
-    await expect(page.getByTestId('completed-time')).toHaveText('16:00');
+    // Corregir el fin del último tramo a las 16:00: el término de la tarea lo sigue.
+    await page.getByTestId('edit-task').click();
+    await expect(page.getByTestId('edit-entries')).toBeVisible();
+    await expect(page.getByTestId('started-date')).toHaveCount(0);
+    await pickTime(page, 'edit-entry-1-end', 16, 0);
+    await expect(page.getByTestId('derived-times')).toContainText(`Término ${formatWeekdayDate(yesterday)} 16:00`);
+    await page.getByTestId('edit-save').click();
+    await expect(page.getByTestId('task-status')).toContainText(`Término ${formatWeekdayDate(yesterday)} 16:00`);
     await page.getByTestId('back').click();
 
     // Borrar: cancelar conserva; aceptar borra (el mensaje incluye el tiempo registrado).
@@ -72,7 +75,8 @@ test.describe('trabajo pasado', () => {
     });
     await card.getByTestId('delete').click();
     await expect.poll(() => messages.length).toBe(1);
-    expect(messages[0]).toContain('(3h 30m)');
+    // 3h 30m registradas + los 30 min del tramo corregido en el detalle (15:30 → 16:00).
+    expect(messages[0]).toContain('(4h 00m)');
     expect(messages[0]).toContain('No se puede deshacer.');
     await expect(card).toBeVisible();
     page.once('dialog', (d) => void d.accept());

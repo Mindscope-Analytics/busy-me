@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { clockParts } from '../lib/calendar';
 import { floorToStep } from '../lib/pastWork';
-import { formatBusinessTime, toBusinessDate } from '../lib/time';
+import { formatBusinessTime, formatDayTime, toBusinessDate } from '../lib/time';
 import { createDefaultAreas, login, pickDate, pickTime } from './helpers';
 
 /**
@@ -45,10 +45,10 @@ test.describe('tarea que ya empezó', () => {
 
     // Detalle: un solo tramo, en curso, que inicia a la hora elegida.
     await active.getByTestId('open-task').click();
-    await expect(page.getByTestId('task-status')).toHaveText('Estado: activa');
+    await expect(page.getByTestId('task-status')).toContainText('Estado: activa');
     await expect(page.getByTestId('time-entry')).toHaveCount(1);
     await expect(page.getByTestId('time-entry')).toContainText('En curso');
-    await expect(page.getByTestId('time-entry')).toContainText(`Inicio ${toBusinessDate(start)} ${formatBusinessTime(start)}`);
+    await expect(page.getByTestId('time-entry')).toContainText(`Inicio ${formatDayTime(start)}`);
     await page.getByTestId('back').click();
 
     // Pausar la deja en Pendientes con ese tiempo, como cualquier otra.

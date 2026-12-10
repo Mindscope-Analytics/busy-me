@@ -124,17 +124,22 @@ test.describe('tablero', () => {
     await card.getByTestId('open-task').click();
     await expect(page.getByTestId('task-detail')).toBeVisible();
     await expect(page.getByTestId('task-status')).toContainText('pendiente');
-    await expect(page.getByTestId('work-type')).toContainText('Tipo A');
+    await expect(page.getByTestId('task-data')).toContainText('Tipo A');
     await expect(page.getByTestId('time-entry')).toHaveCount(0);
     const detail = page.getByTestId('task-detail');
     await detail.getByRole('button', { name: 'Activar' }).click();
     await expect(page.getByTestId('task-status')).toContainText('activa');
     await expect(page.getByTestId('time-entry')).toHaveCount(1);
+    // P-020: el tramo manual se agrega en modo edición y se guarda con el resto del formulario.
+    await page.getByTestId('edit-task').click();
+    await expect(page.getByTestId('edit-open-entry')).toBeVisible();
     await page.getByTestId('add-entry').click();
-    await page.getByTestId('entry-new-note').fill('Tramo manual e2e');
-    await page.getByTestId('entry-add').click();
+    await page.getByTestId('edit-entry-0-note').fill('Tramo manual e2e');
+    await page.getByTestId('edit-save').click();
+    await expect(page.getByTestId('toast')).toHaveText('Guardado');
     await expect(page.getByTestId('time-entry')).toHaveCount(2);
-    await expect(page.getByTestId('totals')).toHaveText(/^Reloj 1:0\d:\d\d · Asignado/);
+    await expect(page.getByTestId('totals')).toContainText('Tiempo trabajado');
+    await expect(page.getByTestId('worked')).toHaveText(/^1:0\d:\d\d$/);
 
     // Pausar → pendiente; Finalizar → completada; Reabrir → pendiente (desde el detalle)
     await detail.getByRole('button', { name: 'Pausar' }).click();

@@ -1,40 +1,41 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { ChevronLeft } from 'lucide-react-native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { ClientFields } from '@/components/ClientFields';
-import { QuickDaysSheet } from '@/components/QuickDaysSheet';
+import { ChevronLeft, CircleHelp, Pencil } from 'lucide-react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { ScreenShell } from '@/components/ScreenShell';
-import { TimeRangeFields } from '@/components/TimeRangeFields';
-import { AreaChip, Button, Card, DatePicker, Empty, FieldLabel, IconButton, Input, SectionHeader, SegmentedControl, Select, TimePicker } from '@/components/ui';
+import { TaskEditForm } from '@/components/task/TaskEditForm';
+import { Button, Card, Dot, Empty, IconButton, SectionHeader } from '@/components/ui';
 import { useBoard } from '@/hooks/useBoard';
 import { useNow } from '@/hooks/useNow';
 import { displayedClockSeconds } from '@/lib/board';
+import { commercialClient, commercialOpportunity } from '@/lib/clients';
 import { confirmAsync } from '@/lib/confirm';
-import { defaultEntry, entryFromIso, entrySeconds, entryToIso, longEntryQuestion, momentToDate, validatePastWork, validateTaskTimes, type DraftEntry, type DraftMoment } from '@/lib/pastWork';
 import * as q from '@/lib/queries';
-import { quickDayEntries } from '@/lib/quickDays';
+import { allocationDiffers, overlapsByTask, type OtherEntry } from '@/lib/taskEdit';
 import { deleteTaskMessage } from '@/lib/taskText';
-import { formatBusinessDateTime, formatBusinessTime, formatHm, formatHms, formatWeekdayDate, secondsSince, toBusinessDate } from '@/lib/time';
-import type { Priority, TimeEntry } from '@/lib/types';
+import { formatBusinessTime, formatDayTime, formatHm, formatHms, formatShortDate, formatWeekdayDate, secondsSince, toBusinessDate } from '@/lib/time';
+import type { TimeEntry } from '@/lib/types';
 import { colors, fonts, radius, type } from '@/theme/tokens';
 
-const PRIORITIES = [
-  { value: 1 as Priority, label: 'Alta', color: colors.overdue },
-  { value: 2 as Priority, label: 'Media' },
-  { value: 3 as Priority, label: 'Baja' },
-];
+const PRIORITY_LABEL = { 1: 'Alta', 2: 'Media', 3: 'Baja' } as const;
 
-/** Detalle de tarea: edición de campos, inicio/término (tareas completadas) y tramos cerrados, con pickers (P-013). */
+/**
+ * Detalle de tarea (P-020). Por defecto es de lectura: datos, tiempo y tramos. "Editar" (o llegar
+ * con ?edit=1 desde Completadas) abre el modo edición: un solo formulario con Guardar y Cancelar
+ * (TaskEditForm). El estado y el cronómetro siguen cambiando solo por las RPC (ADR-0006).
+ */
 export default function TaskDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, edit } = useLocalSearchParams<{ id: string; edit?: string }>();
   const now = useNow();
-  const { tasks, catalogs, act, refresh } = useBoard();
+  const { tasks, catalogs, settings, act, refresh } = useBoard();
   const task = useMemo(() => tasks.find((t) => t.id === id), [tasks, id]);
+  const fromList = edit === '1';
+  const [editing, setEditing] = useState(fromList);
 
-  const [entries, setEntries] = useState<TimeEntry[]>([]);
-  const [addingDays, setAddingDays] = useState(false);
+  const [entries, setEntries] = useState<TimeEntry[] | null>(null);
   const [allocated, setAllocated] = useState<Map<string, number>>(new Map());
+  const [others, setOthers] = useState<OtherEntry[]>([]);
+  const [showHelp, setShowHelp] = useState(false);
   const [error, setError] = useState('');
 
   const loadEntries = useCallback(async () => {
@@ -55,7 +56,31 @@ export default function TaskDetailScreen() {
     void loadEntries();
   }, [loadEntries, tasks]);
 
-  // Tras una acción basta con refresh(): el efecto de arriba recarga los tramos al cambiar `tasks`.
+  const differs = !!task && settings.overlapMode === 'split' && allocationDiffers(task.total_clock_seconds, task.total_allocated_seconds);
+
+  // Solo cuando los dos números difieren: con qué tareas coincidió en el tiempo.
+  useEffect(() => {
+    const timed = (entries ?? []).filter((e) => !e.duration_only);
+    if (!id || !differs || timed.length === 0) {
+      setOthers([]);
+      return;
+    }
+    const from = timed.reduce((min, e) => (e.started_at < min ? e.started_at : min), timed[0].started_at);
+    const nowIso = new Date().toISOString();
+    const to = timed.reduce((max, e) => ((e.ended_at ?? nowIso) > max ? (e.ended_at ?? nowIso) : max), from);
+    let alive = true;
+    q.fetchOverlappingEntries(id, new Date(from).toISOString(), new Date(to).toISOString())
+      .then((rows) => {
+        if (alive) setOthers(rows.filter((r) => r.task_id !== id));
+      })
+      .catch(() => {
+        if (alive) setOthers([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [id, differs, entries]);
+
   async function run(fn: () => Promise<unknown>) {
     setError('');
     try {
@@ -71,9 +96,10 @@ export default function TaskDetailScreen() {
   const header = (
     <View style={styles.header}>
       <IconButton icon={ChevronLeft} label="Volver" variant="secondary" size={36} onPress={() => router.back()} testID="back" />
-      <Text style={type.h2} accessibilityRole="header">
+      <Text style={[type.h2, styles.grow]} accessibilityRole="header">
         Tarea
       </Text>
+      {task ? <Button label="Editar" variant="primary" size="sm" icon={<Pencil size={14} color={colors.white} strokeWidth={2.2} />} onPress={() => setEditing(true)} disabled={entries === null} testID="edit-task" /> : null}
     </View>
   );
 
@@ -86,75 +112,105 @@ export default function TaskDetailScreen() {
     );
   }
 
+  if (editing) {
+    if (entries === null) {
+      return (
+        <ScreenShell maxWidth={640} testID="task-detail">
+          {header}
+          <Empty text={error || 'Cargando…'} />
+        </ScreenShell>
+      );
+    }
+    return (
+      <TaskEditForm
+        task={task}
+        entries={entries}
+        onClose={() => {
+          setEditing(false);
+          // Quien llegó desde la lista (Completadas → Editar) vuelve a ella.
+          if (fromList && router.canGoBack()) router.back();
+        }}
+      />
+    );
+  }
+
+  const list = entries ?? [];
   const area = catalogs.areas.find((a) => a.id === task.area_id);
-  const requesters = catalogs.requesters.filter((r) => r.area_id === task.area_id);
-  const workTypes = catalogs.workTypes.filter((w) => w.area_id === task.area_id);
+  const requester = task.requester_id ? catalogs.requesters.find((r) => r.id === task.requester_id) : undefined;
+  const workType = area?.track_by_type && task.work_type_id ? catalogs.workTypes.find((w) => w.id === task.work_type_id) : undefined;
+  const client = commercialClient(task, area, new Map(catalogs.clients.map((c) => [c.id, c])));
+  const opportunity = commercialOpportunity(task, area);
   const clock = displayedClockSeconds(task, now);
   const status = task.status === 'backlog' ? 'por iniciar' : task.status === 'started' ? (task.is_active ? 'activa' : 'pendiente') : task.status === 'done' ? 'completada' : 'cancelada';
+  const overlaps = overlapsByTask(list, others, now);
+  const onNavy = task.is_active;
+  const first = list.reduce<string | null>((min, e) => (!min || e.started_at < min ? e.started_at : min), null) ?? task.started_at;
 
   return (
     <ScreenShell maxWidth={640} testID="task-detail">
       {header}
 
-      <Card padding={14} style={styles.card}>
-        <Field label="Título" value={task.title} onSave={(v) => run(() => q.updateTask(task.id, { title: v }))} testID="detail-title" />
-        <Field label="Notas" value={task.notes ?? ''} multiline onSave={(v) => run(() => q.updateTask(task.id, { notes: v.trim() === '' ? null : v }))} />
-        <View style={styles.wrap}>
-          <DatePicker label="Vence" value={task.due_date} onChange={(d) => void run(() => q.updateTask(task.id, { due_date: d }))} clearable variant="field" placeholder="Sin fecha" testID="due" />
+      <Card padding={14} style={styles.card} testID="task-data">
+        <Text style={type.h2} testID="task-title">
+          {task.title}
+        </Text>
+        <View style={styles.rows}>
+          <DataRow label="Área" value={area?.name ?? '—'} dot={area?.color} />
+          <DataRow label="Solicitante" value={requester?.name ?? 'Nadie'} />
+          {area?.track_by_type ? <DataRow label="Tipo de trabajo" value={workType?.name ?? 'Sin tipo'} /> : null}
+          {area?.uses_commercial_fields ? <DataRow label="Cliente" value={client ? `${client.name}${client.client_type ? ` · ${client.client_type}` : ''}` : 'Sin cliente'} /> : null}
+          {area?.uses_commercial_fields ? <DataRow label="Salesforce" value={opportunity ?? '—'} /> : null}
+          <DataRow label="Prioridad" value={PRIORITY_LABEL[task.priority]} />
+          <DataRow label="Vence" value={task.due_date ? formatShortDate(task.due_date) : 'Sin fecha'} />
+          {task.notes ? <DataRow label="Notas" value={task.notes} /> : null}
         </View>
-        <View style={styles.field}>
-          <FieldLabel>Prioridad</FieldLabel>
-          <SegmentedControl options={PRIORITIES} value={task.priority} onChange={(p) => void run(() => q.updateTask(task.id, { priority: p }))} label="Prioridad" testID="priority" />
-        </View>
-        <View style={styles.field}>
-          <FieldLabel>Área</FieldLabel>
-          <View style={styles.wrap}>
-            {catalogs.areas.map((a) => (
-              <AreaChip key={a.id} name={a.name} color={a.color} shape="rounded" selected={a.id === task.area_id} onPress={() => void run(() => q.updateTask(task.id, { area_id: a.id, requester_id: null, work_type_id: null }))} />
-            ))}
-          </View>
-        </View>
-        <View style={styles.twoCols}>
-          <Select label="Solicitante" value={task.requester_id} options={requesters} onChange={(v) => void run(() => q.updateTask(task.id, { requester_id: v }))} noneLabel="Nadie" testID="requester" />
-          {area?.track_by_type ? <Select label="Tipo de trabajo" value={task.work_type_id} options={workTypes} onChange={(v) => void run(() => q.updateTask(task.id, { work_type_id: v }))} noneLabel="Sin tipo" testID="work-type" /> : null}
-        </View>
-        {area?.uses_commercial_fields ? (
-          <>
-            <ClientFields
-              clients={catalogs.clients}
-              clientId={task.client_id ?? null}
-              onChange={(v) => void run(() => q.updateTask(task.id, { client_id: v }))}
-              onCreate={async (name) => {
-                // El alta refresca el catálogo; el selector asigna después el id creado con onChange.
-                let created: string | null = null;
-                await run(async () => {
-                  created = (await q.createClient(name)).id;
-                });
-                return created;
-              }}
-              onTypeChange={(clientId, t) => void run(() => q.updateClient(clientId, { client_type: t }))}
-            />
-            <Field label="Salesforce" value={task.opportunity ?? ''} placeholder="Nombre de la oportunidad (opcional)" onSave={(v) => run(() => q.updateTask(task.id, { opportunity: v }))} testID="detail-opportunity" />
-          </>
-        ) : null}
       </Card>
 
       <View style={styles.section}>
         <SectionHeader title="Tiempo" />
-        <Card tone={task.is_active ? 'navy' : 'surface'} padding={14} style={styles.card}>
-          <View style={styles.timeRow}>
-            <View style={styles.grow}>
-              <Text style={[type.monoLg, { color: task.is_active ? colors.tealOnNavy : colors.text }]} testID="totals">
-                Reloj {task.is_active ? formatHms(clock) : formatHm(clock)} · Asignado {formatHm(task.total_allocated_seconds)}
-              </Text>
-              <Text style={[type.caption, task.is_active && styles.onNavy]} testID="task-status">
-                Estado: {status}
-              </Text>
-            </View>
+        <Card tone={onNavy ? 'navy' : 'surface'} padding={14} style={styles.card}>
+          <View testID="totals">
+            <Text style={[type.caption, onNavy && styles.onNavy]}>Tiempo trabajado</Text>
+            <Text style={[type.monoLg, { color: onNavy ? colors.tealOnNavy : colors.text }]} testID="worked">
+              {task.is_active ? formatHms(clock) : formatHm(clock)}
+            </Text>
           </View>
-          {task.status === 'done' && task.started_at && task.completed_at ? (
-            <TaskTimes startedAt={task.started_at} completedAt={task.completed_at} today={toBusinessDate(now)} onSave={(times) => run(() => q.updateTaskTimes(task.id, times))} />
+          {differs ? (
+            <View style={styles.reportBlock} testID="report-time">
+              <View style={styles.reportRow}>
+                <Text style={[type.body, onNavy && styles.onNavyText]}>
+                  Cuenta en el reporte <Text style={styles.mono}>{formatHm(task.total_allocated_seconds)}</Text>
+                </Text>
+                <IconButton icon={CircleHelp} label="¿Por qué son distintos?" variant="ghost" size={36} onDark={onNavy} onPress={() => setShowHelp((v) => !v)} testID="report-help" />
+              </View>
+              {showHelp ? (
+                <Text style={[type.caption, onNavy && styles.onNavy]} testID="report-help-text">
+                  Cuando dos tareas corren a la vez, el tiempo se reparte entre ellas. Si prefieres que cuente completo en cada una, cámbialo en Ajustes → Reporte.
+                </Text>
+              ) : null}
+              {overlaps.length > 0 ? (
+                <View style={styles.overlaps} testID="overlaps">
+                  <Text style={[type.caption, onNavy && styles.onNavy]}>Corrió a la vez que:</Text>
+                  {overlaps.map((o) => {
+                    const other = tasks.find((t) => t.id === o.task_id);
+                    return (
+                      <Pressable key={o.task_id} disabled={!other} onPress={() => router.push({ pathname: '/task/[id]', params: { id: o.task_id } })} accessibilityRole={other ? 'link' : undefined} accessibilityLabel={other ? `Abrir ${other.title}` : undefined} style={styles.overlapRow} testID={`overlap-${o.task_id}`}>
+                        <Text style={[styles.overlapTitle, onNavy && styles.onNavyLink]} numberOfLines={1}>
+                          {other?.title ?? 'Otra tarea'}
+                        </Text>
+                        <Text style={[type.monoSm, onNavy ? styles.onNavy : styles.muted]}>{formatHm(o.seconds)}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </View>
           ) : null}
+          <Text style={[type.caption, onNavy && styles.onNavy]} testID="task-status">
+            Estado: {status}
+            {first ? ` · Inicio ${formatDayTime(new Date(first))}` : ''}
+            {task.status === 'done' && task.completed_at ? ` · Término ${formatDayTime(new Date(task.completed_at))}` : ''}
+          </Text>
           <View style={styles.wrap}>
             {task.status === 'done' ? (
               <Button label="Reabrir" variant="tint" onPress={() => void act(() => q.reopenTask(task.id))} />
@@ -173,23 +229,11 @@ export default function TaskDetailScreen() {
       </View>
 
       <View style={styles.section}>
-        <SectionHeader title="Tramos" count={entries.length} />
-        <Text style={type.caption}>Hora de la Ciudad de México. Los tramos en curso se editan después de pausarlos.</Text>
-        {entries.map((e) => (
-          <EntryRow
-            key={e.id}
-            entry={e}
-            now={now}
-            allocated={allocated.get(e.id)}
-            onSave={(patch) => run(() => q.updateTimeEntry(e.id, patch))}
-            onDelete={async () => {
-              if (await confirmAsync('Borrar tramo', 'Se borra el tiempo registrado en este tramo.', 'Borrar')) await run(() => q.deleteTimeEntry(e.id));
-            }}
-          />
+        <SectionHeader title="Tramos" count={list.length} />
+        {list.length === 0 ? <Empty text={entries === null ? 'Cargando…' : 'Sin tiempo registrado. Usa Editar para agregar tramos.'} /> : null}
+        {list.map((e) => (
+          <EntryRow key={e.id} entry={e} now={now} allocated={settings.overlapMode === 'split' ? allocated.get(e.id) : undefined} />
         ))}
-        <ManualEntry now={now} onAdd={(started_at, ended_at, note) => run(() => q.insertManualEntry({ task_id: task.id, started_at, ended_at, note }))} />
-        <Button label="Agregar días" variant="tint" size="sm" style={styles.selfStart} onPress={() => setAddingDays(true)} testID="add-days" />
-        <QuickDaysSheet visible={addingDays} onClose={() => setAddingDays(false)} onSave={(days) => run(() => q.insertDurationEntries(task.id, quickDayEntries(days, new Date())))} />
       </View>
 
       {error ? (
@@ -217,167 +261,64 @@ export default function TaskDetailScreen() {
   );
 }
 
-/** Campo de texto con guardado al salir / Enter. */
-function Field({ label, value, onSave, multiline, placeholder, testID }: { label: string; value: string; onSave: (v: string) => Promise<boolean>; multiline?: boolean; placeholder?: string; testID?: string }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  // Enter dispara onSubmitEditing y luego onBlur en el mismo render: se guarda una sola vez.
-  const lastSaved = useRef(value);
-  useEffect(() => {
-    lastSaved.current = value;
-  }, [value]);
-  function save() {
-    if (draft === lastSaved.current) return;
-    lastSaved.current = draft;
-    void onSave(draft);
-  }
+function DataRow({ label, value, dot }: { label: string; value: string; dot?: string }) {
   return (
-    <View style={styles.field}>
-      <FieldLabel>{label}</FieldLabel>
-      <Input value={draft} onChangeText={setDraft} multiline={multiline} placeholder={placeholder} onBlur={save} onSubmitEditing={save} blurOnSubmit={!multiline} accessibilityLabel={label} testID={testID} />
+    <View style={styles.dataRow}>
+      <Text style={[type.label, styles.dataLabel]}>{label}</Text>
+      <View style={styles.dataValue}>
+        {dot ? <Dot color={dot} /> : null}
+        <Text style={[type.body, styles.grow]}>{value}</Text>
+      </View>
     </View>
   );
 }
 
-function EntryRow({
-  entry,
-  now,
-  allocated,
-  onSave,
-  onDelete,
-}: {
-  entry: TimeEntry;
-  now: Date;
-  allocated?: number;
-  onSave: (patch: { started_at: string; ended_at: string; note: string | null }) => Promise<boolean>;
-  onDelete: () => Promise<void>;
-}) {
+/** Un tramo en modo lectura: día, horas y duración; si el reparto le quitó tiempo, también lo que cuenta en el reporte. */
+function EntryRow({ entry, now, allocated }: { entry: TimeEntry; now: Date; allocated?: number }) {
   const open = entry.ended_at === null;
-  const [draft, setDraft] = useState<DraftEntry>(() => entryFromIso(entry.started_at, entry.ended_at ?? entry.started_at, entry.note));
-  const [err, setErr] = useState('');
-  useEffect(() => {
-    setDraft(entryFromIso(entry.started_at, entry.ended_at ?? entry.started_at, entry.note));
-  }, [entry]);
   const seconds = open ? secondsSince(entry.started_at, now) : (entry.duration_seconds ?? 0);
-  const draftSeconds = entrySeconds(draft);
+  const start = new Date(entry.started_at);
+  const day = formatWeekdayDate(toBusinessDate(start));
 
-  async function save() {
-    const problem = validatePastWork([draft], null, now);
-    if (problem) return setErr(problem);
-    const r = entryToIso(draft);
-    if (!r) return setErr('Revisa la fecha y las horas del tramo.');
-    // Misma guarda que el formulario "Ya la hice" (P-017): más de 12 h pide confirmación.
-    const question = longEntryQuestion([draft]);
-    if (question && !(await confirmAsync('Tramo muy largo', question, 'Sí, guardar'))) return;
-    setErr('');
-    await onSave(r);
-  }
-
-  // Tramo "duración" (Agregar días): no tiene horas reales; se muestra el día y cuánto fue.
   if (entry.duration_only && !open) {
     return (
       <Card padding={12} style={styles.entry} testID="time-entry">
-        <View style={styles.entryHeader}>
-          <Text style={[type.monoSm, styles.entryClock]} testID="entry-duration-only">
-            Duración {formatHm(seconds)}
-          </Text>
-          <Button label="Borrar" variant="ghost" size="sm" onPress={() => void onDelete()} testID="entry-delete" />
-        </View>
-        <Text style={type.caption}>{formatWeekdayDate(toBusinessDate(new Date(entry.started_at)))} · sin horas</Text>
+        <Text style={[type.monoSm, styles.entryClock]} testID="entry-duration-only">
+          Duración {formatHm(seconds)}
+        </Text>
+        <Text style={type.caption}>{day} · sin horas</Text>
       </Card>
     );
   }
-
+  if (open) {
+    return (
+      <Card padding={12} style={[styles.entry, styles.entryOpen]} testID="time-entry">
+        <Text style={[type.monoSm, styles.entryClock]}>En curso · {formatHms(seconds)}</Text>
+        <Text style={type.caption}>Inicio {formatDayTime(start)}</Text>
+      </Card>
+    );
+  }
+  const end = new Date(entry.ended_at!);
+  const endDay = toBusinessDate(end);
+  const sameDay = endDay === toBusinessDate(start);
   return (
-    <Card padding={12} style={[styles.entry, open && styles.entryOpen]} testID="time-entry">
+    <Card padding={12} style={styles.entry} testID="time-entry">
       <View style={styles.entryHeader}>
-        <Text style={[type.monoSm, styles.entryClock]}>
-          {open ? `En curso · ${formatHms(seconds)}` : `Reloj ${formatHm(seconds)}`}
-          {!open && allocated !== undefined ? ` · Asignado ${formatHm(allocated)}` : ''}
+        <Text style={[type.body, styles.grow]}>
+          {day} · {formatBusinessTime(start)}–{formatBusinessTime(end)}
+          {sameDay ? '' : ` (${formatWeekdayDate(endDay)})`}
         </Text>
-        {!open ? <Button label="Borrar" variant="ghost" size="sm" onPress={() => void onDelete()} testID="entry-delete" /> : null}
+        <Text style={[type.monoSm, styles.entryClock]} testID="entry-clock">
+          {formatHm(seconds)}
+        </Text>
       </View>
-      {open ? (
-        <Text style={type.caption}>Inicio {formatBusinessDateTime(new Date(entry.started_at))}</Text>
-      ) : (
-        <>
-          <TimeRangeFields value={draft} onChange={setDraft} maxDate={toBusinessDate(now)} seconds={draftSeconds} withNote testID={`entry-${entry.id}`} />
-          {err ? <Text style={styles.error}>{err}</Text> : null}
-          <Button label="Guardar tramo" variant="secondary" size="sm" style={styles.selfStart} onPress={() => void save()} testID="entry-save" />
-        </>
-      )}
+      {allocated !== undefined && allocationDiffers(seconds, allocated) ? (
+        <Text style={type.caption} testID="entry-report">
+          En el reporte cuenta {formatHm(allocated)}
+        </Text>
+      ) : null}
+      {entry.note ? <Text style={type.caption}>{entry.note}</Text> : null}
     </Card>
-  );
-}
-
-function ManualEntry({ now, onAdd }: { now: Date; onAdd: (started_at: string, ended_at: string, note: string | null) => Promise<boolean> }) {
-  const [draft, setDraft] = useState<DraftEntry | null>(null);
-  const [err, setErr] = useState('');
-
-  async function add() {
-    if (!draft) return;
-    const problem = validatePastWork([draft], null, now);
-    if (problem) return setErr(problem);
-    const r = entryToIso(draft);
-    if (!r) return setErr('Revisa la fecha y las horas del tramo.');
-    const question = longEntryQuestion([draft]);
-    if (question && !(await confirmAsync('Tramo muy largo', question, 'Sí, guardar'))) return;
-    setErr('');
-    if (await onAdd(r.started_at, r.ended_at, r.note)) setDraft(null);
-  }
-  if (!draft) return <Button label="Agregar tramo manual" variant="tint" size="sm" style={styles.selfStart} onPress={() => setDraft(defaultEntry(now))} testID="add-entry" />;
-  return (
-    <Card padding={12} style={styles.entry} testID="manual-entry">
-      <TimeRangeFields value={draft} onChange={setDraft} maxDate={toBusinessDate(now)} withNote testID="entry-new" />
-      {err ? <Text style={styles.error}>{err}</Text> : null}
-      <View style={styles.wrap}>
-        <Button label="Agregar" variant="primary" onPress={() => void add()} testID="entry-add" />
-        <Button label="Cancelar" variant="ghost" onPress={() => setDraft(null)} />
-      </View>
-    </Card>
-  );
-}
-
-/** Inicio y término de una tarea completada, editables con pickers; se guardan por update_task_times. */
-function TaskTimes({ startedAt, completedAt, today, onSave }: { startedAt: string; completedAt: string; today: string; onSave: (t: { started_at: string; completed_at: string }) => Promise<boolean> }) {
-  const toMoment = (iso: string): DraftMoment => ({ date: toBusinessDate(new Date(iso)), time: formatBusinessTime(new Date(iso)) });
-  const [start, setStart] = useState<DraftMoment>(() => toMoment(startedAt));
-  const [end, setEnd] = useState<DraftMoment>(() => toMoment(completedAt));
-  const [err, setErr] = useState('');
-  useEffect(() => setStart(toMoment(startedAt)), [startedAt]);
-  useEffect(() => setEnd(toMoment(completedAt)), [completedAt]);
-  const dirty = start.date !== toMoment(startedAt).date || start.time !== toMoment(startedAt).time || end.date !== toMoment(completedAt).date || end.time !== toMoment(completedAt).time;
-
-  async function save() {
-    // Mismas reglas que update_task_times en la base (inicio ≤ término, nada en el futuro).
-    const problem = validateTaskTimes(start, end, new Date());
-    if (problem) return setErr(problem);
-    const s = momentToDate(start)!;
-    const e = momentToDate(end)!;
-    setErr('');
-    await onSave({ started_at: s.toISOString(), completed_at: e.toISOString() });
-  }
-  return (
-    <View style={styles.field} testID="task-times">
-      <View style={styles.wrap}>
-        <View style={styles.field}>
-          <FieldLabel>Inicio</FieldLabel>
-          <View style={styles.wrap}>
-            <DatePicker label="Fecha de inicio" value={start.date} onChange={(d) => setStart({ ...start, date: d ?? start.date })} max={today} variant="field" testID="started-date" />
-            <TimePicker label="Hora de inicio" value={start.time} onChange={(t) => setStart({ ...start, time: t })} testID="started-time" />
-          </View>
-        </View>
-        <View style={styles.field}>
-          <FieldLabel>Término</FieldLabel>
-          <View style={styles.wrap}>
-            <DatePicker label="Fecha de término" value={end.date} onChange={(d) => setEnd({ ...end, date: d ?? end.date })} max={today} variant="field" testID="completed-date" />
-            <TimePicker label="Hora de término" value={end.time} onChange={(t) => setEnd({ ...end, time: t })} testID="completed-time" />
-          </View>
-        </View>
-      </View>
-      {err ? <Text style={styles.error}>{err}</Text> : null}
-      {dirty ? <Button label="Guardar fechas" variant="secondary" size="sm" style={styles.selfStart} onPress={() => void save()} testID="save-times" /> : null}
-    </View>
   );
 }
 
@@ -385,16 +326,25 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   card: { gap: 14 },
   section: { gap: 8 },
-  field: { gap: 6 },
+  rows: { gap: 8 },
+  dataRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  dataLabel: { width: 112, paddingTop: 2 },
+  dataValue: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
-  twoCols: { flexDirection: 'row', gap: 10 },
   grow: { flex: 1 },
-  half: { flexGrow: 1, flexBasis: 180 },
-  timeRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  mono: { fontFamily: fonts.mono },
+  muted: { color: colors.textSecondary },
   onNavy: { color: colors.onNavySecondary },
-  entry: { gap: 8, borderRadius: radius.md },
+  onNavyText: { color: colors.onNavy },
+  onNavyLink: { color: colors.tealOnNavy },
+  reportBlock: { gap: 6 },
+  reportRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  overlaps: { gap: 2 },
+  overlapRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 36 },
+  overlapTitle: { flex: 1, fontFamily: fonts.textSemiBold, fontSize: 14, lineHeight: 20, color: colors.cerulean, textDecorationLine: 'underline' },
+  entry: { gap: 4, borderRadius: radius.md },
   entryOpen: { borderColor: colors.cerulean, backgroundColor: colors.ceruleanTint },
-  entryHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  entryHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
   entryClock: { color: colors.text },
   selfStart: { alignSelf: 'flex-start' },
   error: { fontFamily: fonts.text, fontSize: 13, color: colors.overdue },

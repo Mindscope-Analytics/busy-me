@@ -48,8 +48,9 @@ test.describe('trabajo pasado que sigue abierto', () => {
     await expect(pending).toBeVisible();
     await pending.getByTestId('open-task').click();
     await expect(page.getByTestId('task-detail')).toBeVisible();
-    await expect(page.getByTestId('totals')).toContainText('Reloj 2h 00m');
-    await expect(page.getByTestId('task-status')).toHaveText('Estado: pendiente');
+    await expect(page.getByTestId('totals')).toContainText('Tiempo trabajado');
+    await expect(page.getByTestId('worked')).toHaveText('2h 00m');
+    await expect(page.getByTestId('task-status')).toContainText('Estado: pendiente');
     await expect(page.getByTestId('time-entry')).toHaveCount(2);
     await page.getByTestId('back').click();
     await inSection('section-pending', 'Caso de soporte e2e').getByTestId('activate').click();
@@ -153,17 +154,18 @@ test.describe('trabajo pasado que sigue abierto', () => {
     await expect(reopened).toBeVisible();
     await reopened.getByTestId('open-task').click();
     await expect(page.getByTestId('time-entry')).toHaveCount(1);
-    await expect(page.getByTestId('totals')).toContainText('Reloj 1h 00m');
+    await expect(page.getByTestId('worked')).toHaveText('1h 00m');
 
-    // (e) Editar el tramo desde el detalle: fin 10:00 → 10:30 = 1h 30m; cambiar la fecha de inicio
-    // mantiene el mismo día (sin "Termina el día"); >12 h avisa y pide confirmación.
-    const entry = page.getByTestId('time-entry').first();
-    const entryId = (await entry.getByTestId(/^entry-.*-date$/).getAttribute('data-testid'))!.replace(/-date$/, '');
+    // (e) Editar el tramo en modo edición (P-020): fin 10:00 → 10:30 = 1h 30m; el mismo día (sin
+    // "Termina el día"); >12 h avisa y pide confirmación.
+    const entryId = 'edit-entry-0';
+    await page.getByTestId('edit-task').click();
     await pickTime(page, `${entryId}-end`, 10, 30);
     await expect(page.getByTestId(`${entryId}-duration`)).toHaveText('1h 30m');
     await expect(page.getByTestId(`${entryId}-end-date`)).toHaveCount(0);
-    await entry.getByTestId('entry-save').click();
-    await expect(page.getByTestId('totals')).toContainText('Reloj 1h 30m');
+    await page.getByTestId('edit-save').click();
+    await expect(page.getByTestId('worked')).toHaveText('1h 30m');
+    await page.getByTestId('edit-task').click();
     await pickTime(page, `${entryId}-end`, 22, 30);
     await expect(page.getByTestId(`${entryId}-duration`)).toHaveText('13h 30m');
     await expect(page.getByTestId(`${entryId}-long`)).toBeVisible();
@@ -171,8 +173,12 @@ test.describe('trabajo pasado que sigue abierto', () => {
       expect(d.message()).toContain('Un tramo dura 13h 30m. ¿Es correcto?');
       void d.dismiss();
     });
-    await entry.getByTestId('entry-save').click();
-    await expect(page.getByTestId('totals')).toContainText('Reloj 1h 30m');
+    await page.getByTestId('edit-save').click();
+    // Sin confirmar no se guarda: sigue en edición con cambios pendientes.
+    await expect(page.getByTestId('unsaved')).toBeVisible();
     await page.screenshot({ path: 'e2e-screenshots/detalle-editar-tramo-escritorio.png' });
+    page.once('dialog', (d) => void d.accept());
+    await page.getByTestId('edit-cancel').click();
+    await expect(page.getByTestId('worked')).toHaveText('1h 30m');
   });
 });
