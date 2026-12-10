@@ -100,6 +100,14 @@ export function needsParallelConfirm(activeCount: number): boolean {
   return activeCount + 1 >= PARALLEL_CONFIRM_FROM;
 }
 
+/** Al traslapar tareas (P-020): repartir el tiempo entre ellas o contarlo completo en cada una. */
+export const OVERLAP_MODES = ['split', 'full'] as const;
+export type OverlapMode = (typeof OVERLAP_MODES)[number];
+export const DEFAULT_OVERLAP_MODE: OverlapMode = 'split';
+export function normalizeOverlapMode(value: unknown): OverlapMode {
+  return value === 'full' ? 'full' : DEFAULT_OVERLAP_MODE;
+}
+
 /** Fila de v_time_allocated reducida al día de hoy (lib/queries.fetchTodayAllocated). */
 export interface TodayRow {
   task_id: string;
@@ -110,16 +118,18 @@ export interface TodayRow {
  * Segundos trabajados hoy (repartidos entre tareas simultáneas), opcionalmente de un área.
  * La vista ya cuenta los tramos abiertos hasta el instante del fetch; desde entonces el total
  * crece 1 s por segundo mientras haya alguna activa (el reparto no cambia la suma), y un área
- * recibe la fracción de activas que le pertenecen.
+ * recibe la fracción de activas que le pertenecen. Con overlapMode 'full' cada tarea activa suma
+ * su segundo completo: el total crece tantos segundos como activas haya (en el área, las suyas).
  */
-export function todaySeconds(rows: TodayRow[], tasks: BoardTask[], now: Date, fetchedAt: Date, areaId: string | null = null): number {
+export function todaySeconds(rows: TodayRow[], tasks: BoardTask[], now: Date, fetchedAt: Date, areaId: string | null = null, overlapMode: OverlapMode = DEFAULT_OVERLAP_MODE): number {
   const areaOf = new Map(tasks.map((t) => [t.id, t.area_id]));
   const base = rows.filter((r) => !areaId || areaOf.get(r.task_id) === areaId).reduce((s, r) => s + r.allocated_seconds, 0);
   const active = tasks.filter((t) => t.status === 'started' && t.is_active);
   if (active.length === 0) return base;
   const elapsed = Math.max(0, Math.floor((now.getTime() - fetchedAt.getTime()) / 1000));
-  const share = areaId ? active.filter((t) => t.area_id === areaId).length / active.length : 1;
-  return base + Math.floor(elapsed * share);
+  const inScope = areaId ? active.filter((t) => t.area_id === areaId).length : active.length;
+  if (overlapMode === 'full') return base + elapsed * inScope;
+  return base + Math.floor(elapsed * (inScope / active.length));
 }
 
 /** Tareas no cerradas por área (conteos de la barra lateral). */

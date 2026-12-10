@@ -88,11 +88,15 @@ test.describe('campos comerciales', () => {
     await page.getByTestId('save-task').click();
     await expect(page.getByTestId('home')).toBeVisible();
 
-    // Detalle: los campos se editan; la oportunidad guardada está ahí.
+    // Detalle: cliente y oportunidad se leen; en modo edición (P-020) están en el formulario.
     await inSection('section-pending', 'Propuesta comercial e2e').getByTestId('open-task').click();
     await expect(page.getByTestId('task-detail')).toBeVisible();
+    await expect(page.getByTestId('task-data')).toContainText('Cliente e2e');
+    await expect(page.getByTestId('task-data')).toContainText('Oportunidad e2e');
+    await page.getByTestId('edit-task').click();
     await expect(page.getByTestId('client')).toContainText('Cliente e2e');
     await expect(page.getByTestId('detail-opportunity')).toHaveValue('Oportunidad e2e');
+    await page.getByTestId('edit-cancel').click();
     await page.getByTestId('back').click();
 
     // Completadas: totales por tipo de cliente y por cliente en el área; el cliente en las tarjetas.

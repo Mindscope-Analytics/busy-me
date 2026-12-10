@@ -27,11 +27,11 @@ export function useNowBoard() {
     }),
     [catalogs]
   );
-  const todayTotal = todaySeconds(today.rows, tasks, now, today.fetchedAt);
+  const todayTotal = todaySeconds(today.rows, tasks, now, today.fetchedAt, null, settings.overlapMode);
   /** Horas de hoy por área con track_by_type (escritorio: "Hoy: 3h 12m · Área 2h 40m"). */
   const todayByArea = useMemo(
-    () => catalogs.areas.filter((a) => a.track_by_type).map((a) => ({ area: a, seconds: todaySeconds(today.rows, tasks, now, today.fetchedAt, a.id) })),
-    [catalogs.areas, today, tasks, now]
+    () => catalogs.areas.filter((a) => a.track_by_type).map((a) => ({ area: a, seconds: todaySeconds(today.rows, tasks, now, today.fetchedAt, a.id, settings.overlapMode) })),
+    [catalogs.areas, today, tasks, now, settings.overlapMode]
   );
 
   const activate = useCallback(
@@ -39,14 +39,14 @@ export function useNowBoard() {
       if (needsParallelConfirm(activeTotal)) {
         const ok = await confirmAsync(
           'Varias tareas a la vez',
-          `Ya tienes ${activeTotal} activas. ¿Activar también "${task.title}"? El tiempo se repartirá entre todas.`,
+          `Ya tienes ${activeTotal} activas. ¿Activar también "${task.title}"? ${settings.overlapMode === 'full' ? 'El tiempo contará completo en cada una.' : 'El tiempo se repartirá entre todas.'}`,
           'Activar'
         );
         if (!ok) return;
       }
       await act(() => q.activateTask(task.id));
     },
-    [act, activeTotal]
+    [act, activeTotal, settings.overlapMode]
   );
   const pause = useCallback((t: BoardTask) => act(() => q.pauseTask(t.id)), [act]);
   const complete = useCallback((t: BoardTask) => act(() => q.completeTask(t.id)), [act]);

@@ -1,5 +1,6 @@
 import { Redirect, Stack } from 'expo-router';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ToastHost } from '@/components/ToastHost';
 import { useAuth } from '@/hooks/useAuth';
 import { BoardProvider } from '@/hooks/useBoard';
 import { colors } from '@/theme/tokens';
@@ -27,6 +28,7 @@ export default function AppLayout() {
         <Stack.Screen name="task/new" options={{ presentation: 'transparentModal', animation: 'fade', title: 'Nueva tarea', contentStyle: { backgroundColor: 'transparent' } }} />
         <Stack.Screen name="task/[id]" options={{ title: 'Tarea' }} />
       </Stack>
+      <ToastHost />
     </BoardProvider>
   );
 }

@@ -125,3 +125,13 @@ describe('etiquetas de fecha del diseño v1 (America/Mexico_City)', () => {
     expect(nextFriday('2026-12-06')).toBe('2026-12-11'); // domingo → viernes
   });
 });
+
+describe('formatDayTime (P-020)', () => {
+  const { formatDayTime } = jest.requireActual<typeof import('../lib/time')>('../lib/time');
+  it('día de la semana, fecha y hora en America/Mexico_City; el año solo si no es el actual', () => {
+    const now = new Date('2026-12-09T18:00:00Z');
+    expect(formatDayTime(new Date('2026-12-08T14:00:00Z'), now)).toBe('Mar 8 dic 08:00');
+    // 2026-01-01T03:30Z todavía es 31 dic 2025 en CDMX.
+    expect(formatDayTime(new Date('2026-01-01T03:30:00Z'), now)).toBe('Mié 31 dic 2025 21:30');
+  });
+});

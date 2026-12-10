@@ -188,6 +188,19 @@ describe('todaySeconds (P-011, "Hoy")', () => {
     expect(todaySeconds(rows, tasks, later, fetchedAt, 'area-a')).toBe(3600 + 50); // 1 de 2 activas
     expect(todaySeconds(rows, tasks, later, fetchedAt, 'area-b')).toBe(600 + 50);
   });
+  it('P-020, "contar completo": cada activa suma su segundo, en total y por área', () => {
+    const later = new Date(fetchedAt.getTime() + 100_000);
+    expect(todaySeconds(rows, tasks, later, fetchedAt, null, 'full')).toBe(4200 + 200); // 2 activas
+    expect(todaySeconds(rows, tasks, later, fetchedAt, 'area-a', 'full')).toBe(3600 + 100);
+    expect(todaySeconds(rows, tasks, later, fetchedAt, null, 'split')).toBe(4200 + 100);
+  });
+  it('normalizeOverlapMode: solo "full" cambia el valor por defecto', () => {
+    const { normalizeOverlapMode } = jest.requireActual<typeof import('../lib/board')>('../lib/board');
+    expect(normalizeOverlapMode('full')).toBe('full');
+    expect(normalizeOverlapMode('split')).toBe('split');
+    expect(normalizeOverlapMode(undefined)).toBe('split');
+    expect(normalizeOverlapMode('otro')).toBe('split');
+  });
   it('openCountByArea cuenta backlog y started, no done', () => {
     const m = openCountByArea([...tasks, task({ id: 'd', area_id: 'area-a', status: 'done' }), task({ id: 'e', area_id: 'area-a', status: 'backlog' })]);
     expect(m.get('area-a')).toBe(2);

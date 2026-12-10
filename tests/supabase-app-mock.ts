@@ -95,9 +95,9 @@ export interface AppMockOptions {
   workTypes?: unknown[];
   clients?: unknown[];
   /** Filas de v_time_allocated: se devuelven para cualquier consulta (hoy o rango). */
-  today?: { task_id: string; allocated_seconds: number; day?: string }[];
+  today?: { task_id: string; allocated_seconds: number; day?: string; time_entry_id?: string }[];
   /** Fila de profiles (ajustes). */
-  profile?: { fiscal_year_start_month: number; forgotten_timer_hours?: number };
+  profile?: { fiscal_year_start_month: number; forgotten_timer_hours?: number; overlap_mode?: string };
   /** Filas de time_entries (detalle de tarea, corrección de un cronómetro olvidado). */
   timeEntries?: unknown[];
 }
@@ -121,14 +121,27 @@ export function createAppSupabaseMock(opts: AppMockOptions) {
   const calls: { table: string; methods: string[]; args: unknown[][] }[] = [];
   const rpcCalls: { fn: string; args: unknown }[] = [];
 
+  /** time_entries respeta eq/neq por task_id: el detalle pide los tramos propios y los de otras tareas por separado (P-020); is('ended_at', null) deja solo los abiertos. */
+  function byTask(all: unknown[], call: { methods: string[]; args: unknown[][] }) {
+    let out = all as { task_id?: string; ended_at?: string | null }[];
+    call.methods.forEach((m, i) => {
+      const [column, value] = call.args[i] as [string, string | null];
+      if (m === 'is' && column === 'ended_at' && value === null) out = out.filter((r) => r.ended_at === null);
+      if (column !== 'task_id') return;
+      if (m === 'eq') out = out.filter((r) => r.task_id === value);
+      if (m === 'neq') out = out.filter((r) => r.task_id !== value);
+    });
+    return out;
+  }
+
   function builder(table: string) {
     const call = { table, methods: [] as string[], args: [] as unknown[][] };
     calls.push(call);
     const b: Record<string, unknown> = {
       then: (resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) =>
-        Promise.resolve({ data: rows[table] ?? [], error: null }).then(resolve, reject),
+        Promise.resolve({ data: table === 'time_entries' ? byTask(rows[table] ?? [], call) : (rows[table] ?? []), error: null }).then(resolve, reject),
     };
-    for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'is', 'gte', 'lte', 'order', 'limit', 'range', 'single']) {
+    for (const m of ['select', 'insert', 'update', 'delete', 'eq', 'neq', 'is', 'gt', 'lt', 'gte', 'lte', 'order', 'limit', 'range', 'single']) {
       b[m] = (...args: unknown[]) => {
         call.methods.push(m);
         call.args.push(args);

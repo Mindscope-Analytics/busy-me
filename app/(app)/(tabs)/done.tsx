@@ -90,7 +90,12 @@ export default function DoneScreen() {
   const deleteTask = (t: BoardTask) => async () => {
     if (await confirmAsync('Borrar tarea', deleteTaskMessage(t.total_clock_seconds), 'Borrar')) await act(() => q.deleteTask(t.id));
   };
-  const reopen = (t: BoardTask) => [{ label: 'Reabrir', onPress: () => void act(() => q.reopenTask(t.id)), testID: 'reopen' }];
+  // "Editar" abre el detalle ya en modo edición (P-020); "Reabrir" solo aplica a las completadas.
+  const editTask = (t: BoardTask) => router.push({ pathname: '/task/[id]', params: { id: t.id, edit: '1' } });
+  const actionsOf = (t: BoardTask) => [
+    { label: 'Editar', onPress: () => editTask(t), testID: 'edit' },
+    ...(t.status === 'done' ? [{ label: 'Reabrir', onPress: () => void act(() => q.reopenTask(t.id)), testID: 'reopen' }] : []),
+  ];
 
   return (
     <ScreenShell testID="done-screen" maxWidth={820}>
@@ -126,7 +131,7 @@ export default function DoneScreen() {
         <View style={styles.list}>
           {found.length === 0 ? <Empty text="Ninguna tarea coincide." /> : null}
           {found.map((t) => (
-            <TaskCard key={t.id} task={t} now={now} area={lookups.areas.get(t.area_id)} requester={t.requester_id ? lookups.requesters.get(t.requester_id) : undefined} workType={t.work_type_id ? lookups.workTypes.get(t.work_type_id) : undefined} client={clientOf(t)} actions={t.status === 'done' ? reopen(t) : []} onOpen={() => openTask(t)} onDelete={t.status === 'done' ? deleteTask(t) : undefined} />
+            <TaskCard key={t.id} task={t} now={now} area={lookups.areas.get(t.area_id)} requester={t.requester_id ? lookups.requesters.get(t.requester_id) : undefined} workType={t.work_type_id ? lookups.workTypes.get(t.work_type_id) : undefined} client={clientOf(t)} actions={actionsOf(t)} onOpen={() => openTask(t)} onDelete={t.status === 'done' ? deleteTask(t) : undefined} />
           ))}
         </View>
       ) : (
@@ -183,7 +188,7 @@ export default function DoneScreen() {
           <View style={styles.list}>
             {report.length === 0 ? <Empty text="Sin tiempo registrado en este periodo." /> : null}
             {report.map((r) => (
-              <ReportCard key={r.task.id} row={r} area={lookups.areas.get(r.task.area_id)} requester={r.task.requester_id ? lookups.requesters.get(r.task.requester_id) : undefined} workType={r.task.work_type_id ? lookups.workTypes.get(r.task.work_type_id) : undefined} client={clientOf(r.task)} actions={r.task.status === 'done' ? reopen(r.task) : []} onOpen={() => openTask(r.task)} onDelete={r.task.status === 'done' ? deleteTask(r.task) : undefined} />
+              <ReportCard key={r.task.id} row={r} area={lookups.areas.get(r.task.area_id)} requester={r.task.requester_id ? lookups.requesters.get(r.task.requester_id) : undefined} workType={r.task.work_type_id ? lookups.workTypes.get(r.task.work_type_id) : undefined} client={clientOf(r.task)} actions={actionsOf(r.task)} onOpen={() => openTask(r.task)} onDelete={r.task.status === 'done' ? deleteTask(r.task) : undefined} />
             ))}
           </View>
         </>

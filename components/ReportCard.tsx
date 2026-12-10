@@ -49,17 +49,23 @@ export const ReportCard = memo(function ReportCard({ row, area, requester, workT
           {formatDateRange(row.firstDay, row.lastDay)}
         </Text>
       </View>
-      {actions.map((a) => (
-        <Button key={a.label} label={a.label} onPress={a.onPress} variant="secondary" size="sm" testID={a.testID} />
-      ))}
-      {onDelete ? <IconButton icon={Trash2} label="Borrar tarea" variant="ghost" size={36} onPress={onDelete} testID="delete" /> : null}
+      {actions.length > 0 || onDelete ? (
+        <View style={styles.actions}>
+          {actions.map((a) => (
+            <Button key={a.label} label={a.label} onPress={a.onPress} variant="secondary" size="sm" testID={a.testID} />
+          ))}
+          {onDelete ? <IconButton icon={Trash2} label="Borrar tarea" variant="ghost" size={36} onPress={onDelete} testID="delete" /> : null}
+        </View>
+      ) : null}
     </Card>
   );
 });
 
 const styles = StyleSheet.create({
-  card: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14 },
-  body: { flex: 1, minWidth: 0, gap: 3 },
+  // En celular los botones (Editar · Reabrir · Borrar, P-020) bajan a una segunda línea, a la derecha, y el título conserva su ancho.
+  card: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14 },
+  body: { flexGrow: 1, flexShrink: 1, flexBasis: 180, minWidth: 0, gap: 3 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' },
   title: { fontFamily: fonts.textSemiBold, fontSize: 14, lineHeight: 18, color: colors.text },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   side: { alignItems: 'flex-end', gap: 2 },

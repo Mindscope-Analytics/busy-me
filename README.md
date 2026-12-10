@@ -78,8 +78,10 @@ datos reales y recibe las migraciones con `supabase migration up` (lo hace `pers
   ≤ 3 días → resto), Por iniciar (colapsable), filtro por área, "+ Tarea". Avisos: a las 4 h
   activa ("¿Sigues en esto?" · Seguir / Cortar a las HH:mm) y después de las 21:00 con activas.
 - **Completadas**: últimos 30 días, Reabrir.
-- **Detalle de tarea** (toca una tarjeta): editar campos, tramos de tiempo (corregir inicio/fin,
-  borrar, agregar manual), "Reloj Xh Ym · Asignado Xh Ym", borrar tarea.
+- **Detalle de tarea** (toca una tarjeta): datos, "Tiempo trabajado" (y "Cuenta en el reporte" si
+  corrió a la vez que otra) y tramos, en lectura. **Editar** abre un formulario con datos y tramos
+  (corregir, agregar, quitar) que se guarda completo con Guardar o se descarta con Cancelar
+  (`docs/adr/0017-edicion-de-tarea-en-una-rpc-y-modo-de-traslape.md`). Borrar tarea.
 - **Ajustes**: áreas (nombre, color, clasificar por tipo), solicitantes y tipos por área.
 
 Regla de la base: el estado de una tarea y los tramos abiertos solo cambian por RPC

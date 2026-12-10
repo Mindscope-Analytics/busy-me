@@ -78,16 +78,21 @@ test.describe('agregar días', () => {
     await expect(page.getByTestId('entry-duration-only')).toHaveText(['Duración 1h 30m', 'Duración 2h 00m']);
     await expect(page.getByTestId('time-entry').first()).toContainText('sin horas');
     await expect(page.getByTestId('entry-save')).toHaveCount(0);
+    // P-020: los días se agregan en modo edición y se guardan con Guardar.
+    await page.getByTestId('edit-task').click();
     await page.getByTestId('add-days').click();
     await pickDay(page, d3, today);
     await pickTime(page, `quick-day-${d3}-duration`, 0, 45);
     await page.getByTestId('quick-days-save').click();
+    await expect(page.getByTestId('unsaved')).toBeVisible();
+    await page.getByTestId('edit-save').click();
     await expect(page.getByTestId('time-entry')).toHaveCount(3);
     await expect(page.getByTestId('entry-duration-only')).toHaveText(['Duración 1h 30m', 'Duración 2h 00m', 'Duración 45m']);
     await page.screenshot({ path: 'e2e-screenshots/detalle-dias-escritorio.png' });
 
     // Celular (390 px): la hoja cabe.
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByTestId('edit-task').click();
     await page.getByTestId('add-days').click();
     await pickDay(page, d2, today);
     for (const id of ['quick-days-calendar', `quick-day-${d2}`, 'quick-days-save']) {
