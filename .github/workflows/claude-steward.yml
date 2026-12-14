@@ -146,7 +146,7 @@ jobs:
           pipx install semgrep==1.187.0 >/dev/null
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1
+      - uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1
         if: steps.token.outputs.ok == 'true' && steps.pr.outputs.skip == 'false'
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
