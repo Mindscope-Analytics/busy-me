@@ -5,6 +5,7 @@ import * as q from '@/lib/queries';
 import { supabase } from '@/lib/supabase';
 import { toBusinessDate } from '@/lib/time';
 import type { BoardTask } from '@/lib/types';
+import { syncWidget } from '@/lib/widget/sync';
 
 /**
  * Estado del tablero: tareas (v_tasks_board) + catálogos, con Realtime sobre tasks y
@@ -76,6 +77,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       setToday({ rows, fetchedAt });
       setSettings(s);
       setError(null);
+      syncWidget({ tasks: t, areas: c.areas });
     } catch (e) {
       setError(q.errorMessage(e));
     } finally {

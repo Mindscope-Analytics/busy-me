@@ -123,6 +123,17 @@ describe('createStartedTask ("Empezó antes", P-019)', () => {
   });
 });
 
+describe('lecturas del widget de Android (ADR-0018)', () => {
+  it('piden solo lo iniciado y el color de las áreas', async () => {
+    mock.push({ data: [] });
+    mock.push({ data: [{ id: AREA, color: '#2E6FF2' }] });
+    await q.fetchStartedTasks();
+    expect(await q.fetchAreaColors()).toEqual([{ id: AREA, color: '#2E6FF2' }]);
+    expect(mock.calls[0]).toMatchObject({ table: 'v_tasks_board', chain: [{ method: 'select' }, { method: 'eq', args: ['status', 'started'] }] });
+    expect(mock.calls[1]).toMatchObject({ table: 'areas', chain: [{ method: 'select', args: ['id,color'] }] });
+  });
+});
+
 describe('createDefaultAreas', () => {
   it('no inserta si ya hay áreas', async () => {
     mock.push({ data: [{ id: AREA }] });

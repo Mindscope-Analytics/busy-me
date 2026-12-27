@@ -50,13 +50,39 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     output: 'single',
     favicon: './assets/favicon.png',
   },
-  plugins: ['expo-router', 'expo-font', 'expo-splash-screen'],
+  plugins: [
+    'expo-router',
+    'expo-font',
+    'expo-splash-screen',
+    // Widget de pantalla de inicio (ADR-0018). `name` es también la clase Java y WIDGET_NAME en
+    // lib/widget/types.ts: cambiarlo deja huérfanos los widgets ya colocados.
+    [
+      'react-native-android-widget',
+      {
+        widgets: [
+          {
+            name: 'ActiveTasks',
+            label: 'Tareas activas',
+            description: 'Lo que está corriendo ahora, con botones para pausar.',
+            minWidth: '110dp',
+            minHeight: '110dp',
+            targetCellWidth: 4,
+            targetCellHeight: 2,
+            resizeMode: 'horizontal|vertical',
+            // 30 min: el mínimo que Android permite. La app lo actualiza al momento mientras está abierta.
+            updatePeriodMillis: 1_800_000,
+          },
+        ],
+      },
+    ],
+  ],
   experiments: {
     typedRoutes: true,
   },
   extra: {
     router: {},
-    // eas.projectId se añade con `eas init`; no lo hardcodees aquí en el template.
+    // El projectId que da `eas init` llega por EAS_PROJECT_ID (no se escribe en el repo público).
+    ...(process.env.EAS_PROJECT_ID ? { eas: { projectId: process.env.EAS_PROJECT_ID } } : {}),
     // La URL/anon key de Supabase llegan por EXPO_PUBLIC_* (EAS env), no por `extra`.
   },
 });

@@ -197,6 +197,37 @@ En el celular: instala Tailscale (Play Store), entra con la misma cuenta, abre
 
 Quitarlo: `tailscale serve reset`.
 
+## Widget en Android para pausar (requiere el APK)
+
+El acceso directo de Chrome no puede poner widgets: hace falta la app instalada como APK. El
+widget "Tareas activas" muestra lo que está corriendo y tiene **Pausar** por tarea, **Pausar
+todas** y **Activar**. Usa la sesión de la app y el mismo API del tailnet: el celular necesita
+Tailscale conectado y la PC encendida (ADR-0018).
+
+Generar el APK con EAS (plan gratuito; el código se compila en los servidores de Expo):
+
+```bash
+npx eas-cli@latest login
+npx eas-cli@latest init            # crea el proyecto e imprime su projectId
+# En el environment "preview" de EAS (valores fuera del repo):
+#   APP_NAME, APP_SLUG=busy-me, APP_SCHEME=busyme, APP_BUNDLE_ID=com.mindscopeanalytics.busyme
+#   EAS_PROJECT_ID=<projectId>
+#   EXPO_PUBLIC_SUPABASE_URL=<BUSYME_API_PUBLIC_URL de ~/.busyme-personal/personal.env>
+#   EXPO_PUBLIC_SUPABASE_ANON_KEY=<ANON_KEY de `supabase status --workdir ~/.busyme-personal -o env`>
+npx eas-cli@latest env:list --environment preview
+npx eas-cli@latest build -p android --profile preview
+```
+
+En el celular: instala el APK con la liga de EAS, entra con tu correo y el código de Mailpit, y
+luego mantén presionada la pantalla de inicio → **Widgets** → **Busy Me** → **Tareas activas**.
+Si más adelante cambia la URL del API (por ejemplo, al pasar a la nube) hay que generar otro APK.
+
+| Qué ves | Qué significa |
+|---|---|
+| "Leído a las HH:mm" | Última lectura (hora de `America/Mexico_City`). Android solo permite refrescar solo cada 30 min; con la app abierta es al momento y el botón de actualizar lo fuerza. |
+| "No pude confirmar la pausa" | No hubo respuesta: revisa Tailscale y la PC, y toca **Reintentar**. |
+| "Entra a Busy Me" | La app no tiene sesión abierta. |
+
 ## Migración a la nube (enero; dejar listo, no ejecutar)
 
 `scripts/migrate-to-cloud.sh` exporta del stack personal, busca (o crea con la Admin API) tu
