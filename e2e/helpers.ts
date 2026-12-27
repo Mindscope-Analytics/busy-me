@@ -68,11 +68,17 @@ export async function pickTime(page: Page, testID: string, hour: number, minute:
   await expect(page.getByTestId(`${testID}-done`)).toHaveCount(0);
 }
 
-/** DatePicker (P-013): abre el calendario y toca el día (navega meses atrás si hace falta, hasta 12). */
+/**
+ * DatePicker (P-013): abre el calendario y toca el día, navegando hasta 12 meses atrás o adelante.
+ * El sentido importa: un tramo nuevo abre en el mes del anterior, que puede ser previo al buscado.
+ */
 export async function pickDate(page: Page, testID: string, ymd: string) {
   await page.getByTestId(testID).click();
   const day = page.getByTestId(`${testID}-calendar-day-${ymd}`);
-  for (let i = 0; i < 12 && (await day.count()) === 0; i++) await page.getByTestId(`${testID}-calendar-prev`).click();
+  const prefix = `${testID}-calendar-day-`;
+  const shown = await page.locator(`[data-testid^="${prefix}"]`).first().getAttribute('data-testid');
+  const step = (shown ?? '').slice(prefix.length) < ymd ? 'next' : 'prev';
+  for (let i = 0; i < 12 && (await day.count()) === 0; i++) await page.getByTestId(`${testID}-calendar-${step}`).click();
   await day.click();
   await expect(page.getByTestId(`${testID}-calendar`)).toHaveCount(0);
 }
