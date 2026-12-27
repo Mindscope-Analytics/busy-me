@@ -38,7 +38,7 @@
     "test:privacy": "bash scripts/test-private-terms.sh",
     "test:personal": "bash scripts/test-personal.sh"
   },
-  "main": "expo-router/entry",
+  "main": "index.js",
   "jest": {
     "preset": "jest-expo",
     "testMatch": [
@@ -73,6 +73,7 @@
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "react-native": "0.81.5",
+    "react-native-android-widget": "0.26.1",
     "react-native-gesture-handler": "~2.28.0",
     "react-native-reanimated": "~4.1.1",
     "react-native-safe-area-context": "~5.6.0",

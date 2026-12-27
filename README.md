@@ -83,6 +83,9 @@ datos reales y recibe las migraciones con `supabase migration up` (lo hace `pers
   (corregir, agregar, quitar) que se guarda completo con Guardar o se descarta con Cancelar
   (`docs/adr/0017-edicion-de-tarea-en-una-rpc-y-modo-de-traslape.md`). Borrar tarea.
 - **Ajustes**: áreas (nombre, color, clasificar por tipo), solicitantes y tipos por área.
+- **Widget de Android** (APK): activas con Pausar, "Pausar todas" y Activar, desde la pantalla de
+  inicio (`docs/adr/0018-widget-android-dentro-de-la-app.md`; cómo instalarlo en
+  `docs/uso-personal-local.md`).
 
 Regla de la base: el estado de una tarea y los tramos abiertos solo cambian por RPC
 (`docs/adr/0006-estado-y-cronometros-solo-por-rpc.md`).

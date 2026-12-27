@@ -71,6 +71,15 @@ export async function fetchBoard(): Promise<BoardTask[]> {
   return unwrap(await supabase.from('v_tasks_board').select('*').neq('status', 'cancelled'));
 }
 
+/** Solo Activas y Pendientes: lo que dibuja el widget de Android (ADR-0018). */
+export async function fetchStartedTasks(): Promise<BoardTask[]> {
+  return unwrap(await supabase.from('v_tasks_board').select('*').eq('status', 'started'));
+}
+
+export async function fetchAreaColors(): Promise<Pick<Area, 'id' | 'color'>[]> {
+  return unwrap(await supabase.from('areas').select('id,color'));
+}
+
 /** Tiempo repartido de un día (YYYY-MM-DD, America/Mexico_City) para "Hoy Xh Ym". */
 export async function fetchTodayAllocated(day: string): Promise<TodayRow[]> {
   return unwrap(await supabase.from('v_time_allocated').select('task_id,allocated_seconds').eq('day', ymdSchema.parse(day)));
